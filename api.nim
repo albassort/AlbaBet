@@ -14,6 +14,7 @@ import btc/src/NimBTC
 import tables
 import pretty
 import std/monotimes
+import std/enumutils
 type
   QBetExceptions = enum
     SignupError, PassWordWrongSize, DisplayWrongSize,
@@ -24,12 +25,14 @@ type
     UserNotFound, WithdrawalFundingError,
     WithdrawalMethodNotSupported,
     MissingConfTarget, NoWithdrawalType, IncorrectWithdrawalType,
-    insufficientFunds, TransactionTriedToSend
+    insufficientFunds, TransactionTriedToSend, UnsupportedCrypto
   WithdrawalType* = enum
     NotCrypto, Group, Single, Special
   Deposit = object
     address : string
     amount : float
+  SupportedCrypto = enum
+    BTC = "BTC"
 ##[
 template NoExceptionRaise(a : untyped) =
   try:
@@ -72,7 +75,7 @@ proc signUp*(userName, displayName, password, email : string) : Result[void, QBe
   insertNewUser(userName, displayName, encrypted.passwordCipher, encrypted.ivCipher, email)
   ok()
 
-proc createDepositInteraction*(user: User, gems : uint64) : Deposit =
+proc createDepositInteraction*(user: User, gems : uint64, cryptoCurrency : string) : Deposit =
   let totalBtc = convertGemsToBTC(int(gems))
   let currentPrice = getLatestCoinPrice("BTC")
   let x = now().utc
@@ -82,7 +85,7 @@ proc createDepositInteraction*(user: User, gems : uint64) : Deposit =
 
   db.exec(sql"""INSERT INTO private.UserDepositEvent
     (UserId, TimeStarted, RecievingAddress, CoinType, PriceUsdATOTS, DepositAmount, ResultGems)
-    Values(?, NOW(), ?, 'BTC', ?, ?, ?)""", user.userId, newAddress, totalBtc*currentPrice, totalBtc, gems)
+    Values(?, UTC(), ?, 'BTC', ?, ?, ?)""", user.userId, newAddress, totalBtc*currentPrice, totalBtc, gems)
 
   return Deposit(address : newAddress, amount : totalBtc)
 
@@ -102,20 +105,20 @@ proc validateDeposits*(client : BTCClient, db : DbConn, a : UserDepositEvent) {.
   if a.depositAmount > amountDeposited:
     return
   discard judgeDeposit(true, true, a.rowid)
-  discard commitBalanceChange(a.userId, a.resultGems, a.rowId, "deposit")
+  discard commitBalanceChange(a.userRowId, a.resultGems, a.rowId, "deposit")
 
 proc judgeAllDeposits*(client : BTCClient, db : DbConn) {.gcsafe.} =
   for row in fastRowsTyped[UserDepositEvent](db, sql"Select * from private.UserDepositEvent where finished = false"):
     if row.isSome():
       validateDeposits(client, db, row.get())
 
-proc createWithdrawalInteraction*(userid : string, target : int, gems : uint, depositType = NotCrypto ) : Result[void, QBetExceptions] =
+proc createWithdrawalInteraction*(userRowId : int, target : int, gems : uint, depositType = NotCrypto ) : Result[void, QBetExceptions] =
   let gems = int(gems)
-  let targetValidate = getRowTyped[WithdrawalTargets](db, sql"select * from private.WithdrawalTargets where rowid = ? and userid = ?", target, userId)
+  let targetValidate = getRowTyped[WithdrawalTargets](db, sql"select * from private.WithdrawalTargets where rowid = ? and userRowId = ?", target, userRowId)
   if targetValidate.isNone():
     return err(TargetNotFound)
 
-  let gemsBalance = getUsersGems(userId)
+  let gemsBalance = getUsersGems(userRowId)
   if gemsBalance.isErr():
     return err(UserNotFound)
   if gems > gemsBalance.get():
@@ -128,19 +131,24 @@ proc createWithdrawalInteraction*(userid : string, target : int, gems : uint, de
     of Group:
       let coinType = targetValidate.get().coinType.get()
       let price = getLatestCoinPrice(coinType)
-      withdrawalId = createWithdrawalEventGroup(userid, target, uint(gems), 6, price).get()
+      withdrawalId = createWithdrawalEventGroup(userRowId, target, uint(gems), 6, price).get()
     of Single:
       ## TODO: Make conf target configurable
       let coinType = targetValidate.get().coinType.get()
       let price = getLatestCoinPrice(coinType)
-      withdrawalId = createWithdrawalEventSingle(userid, target, uint(gems), 6, price).get()
+      withdrawalId = createWithdrawalEventSingle(userRowId, target, uint(gems), 6, price).get()
   echo withdrawalId
-  discard commitBalanceChange(userId, gems * -1, withdrawalId, "withdrawal")
+  discard commitBalanceChange(userRowId, gems * -1, withdrawalId, "withdrawal")
   ok()
 
 proc validateSingleWithdrawalCrypto(a : UserWithdrawalEvent) : Result[void, QBetExceptions] =
-  let targetAddress = db.getRow(sql"select Type, CryptoAddress from private.WithdrawalTargets where rowid = ? and userid = ?", a.withdrawalTarget, a.userId)
-  let withdrawalType = targetAddress[0]
+  let targetAddress = db.getRow(sql"select Type, CryptoAddress from private.WithdrawalTargets where rowid = ? and userRowId = ?", a.withdrawalTarget, a.userRowId)
+  var withdrawalType : SupportedCrypto
+  try:
+    withdrawalType = parseEnum[SupportedCrypto](targetAddress[0])
+  except:
+    return err UnsupportedCrypto
+
   let address = targetAddress[1]
   echo address
   if a.confTargets.isNone():
@@ -156,13 +164,13 @@ proc validateSingleWithdrawalCrypto(a : UserWithdrawalEvent) : Result[void, QBet
   if a.cryptoWithdrawalType.get() != "single":
     return err(IncorrectWithdrawalType)
 
-  let gems = getUsersGems(a.userId)
+  let gems = getUsersGems(a.userRowId)
   if gems.isErr():
     return err(UserNotFound)
   if -1 >= gems.get():
     return err(InsufficientGemsCrirical)
   case withdrawalType:
-    of "BTC":
+    of BTC:
       ##TODO: PROBABLY MAKE A price in the row.
       let withdrawalAmount = convertGemsToBTC(a.totalGems)
       let rawTransaction = createSingleTransaction(address, withdrawalAmount, a.confTargets.get())
