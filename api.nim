@@ -15,8 +15,9 @@ import tables
 import pretty
 import std/monotimes
 import std/enumutils
+import sets
 type
-  QBetExceptions = enum
+  QBetExceptions* = enum
     SignupError, PassWordWrongSize, DisplayWrongSize,
     UserNameWrongSize,
     DisplayNameTaken, MiscError, UncaughtException,
@@ -24,15 +25,21 @@ type
     TargetNotFound, TargetDoesntMatchUser, InsufficientGems, InsufficientGemsCrirical
     UserNotFound, WithdrawalFundingError,
     WithdrawalMethodNotSupported,
-    MissingConfTarget, NoWithdrawalType, IncorrectWithdrawalType,
-    insufficientFunds, TransactionTriedToSend, UnsupportedCrypto
-  WithdrawalType* = enum
+    MissingConfTarget, NoWithdrawalType, IncorrectGroupingStratagy,
+    insufficientFunds, TransactionTriedToSend, UnsupportedWithdrawalMethod,
+    MissingAddressForCryptoWithdrawal, DisplayNameCannotEqualUserName,
+    PasswordCannotBePublic, FailedToInsertUser, NotFundedEnough, FailedToChangeRow,
+    FailedToChangeBalance, BTCAddressNotFound, DepositTimeOut, FailedToInsertTransaction, FailedToInsertOutgoing
+  GroupingStratagy* = enum
     NotCrypto, Group, Single, Special
-  Deposit = object
-    address : string
-    amount : float
-  SupportedCrypto = enum
+  Deposit* = object
+    address* : string
+    amount* : float
+  WithdrawalMethod* = enum
     BTC = "BTC"
+  CryptoClients* = object
+    btc* : BTCClient
+const cryptoWithdrawalMethods* = {BTC}
 ##[
 template NoExceptionRaise(a : untyped) =
   try:
@@ -43,82 +50,122 @@ template NoExceptionRaise(a : untyped) =
     e[].msg = msg
     return DurableReturn[e](exception: some(e[]))
 ]##
+template timeit*(text : string, a : untyped) =
+  let t1 = getMonoTime()
+  a
+  echo (text, getMonoTime()-t1)
+
 
 proc formatForPostgres(a : DateTime) : string =
   return a.format("yyyy-MM-dd HH:mm:ss.ffffff")
 
-proc convertGemsToBTC(gems : int) : float =
-    return getGemConversionRate()*float(gems)
+proc convertGemsToBTC(db : DbConn, gems : int) : float =
+    echo getGemConversionRate(db)
+    return getGemConversionRate(db)*float(gems)
 
-let aesKeyRaw = "Temporary"
-let aesKeyArray = argon2("i", aesKeyRaw, "somesaltyman", 5, 4096, 4, 64)
-let aesKey = $(aesKeyArray.raw.map(x=>char(x))).join("")
+proc btcDiv(btcVal, divisor : float) : float =
+  let satoshi = btcVal * 100000000.0
+  satoshi / divisor
+
+proc getAesKey*() : string =
+  let aesKeyRaw = "Temporary"
+  let aesKeyArray = argon2("i", aesKeyRaw, "somesaltyman", 5, 4096, 4, 64)
+  return $(aesKeyArray.raw.map(x=>char(x))).join("")
+
+let aesKey = getAesKey()
 const displayNameSearch = sql"select * from private.Users where DisplayName = ?"
 const userNameSearch = sql"select * from private.Users where UserName = ?"
 
-proc signUp*(userName, displayName, password, email : string) : Result[void, QBetExceptions] =
+proc signUp*(db : DbConn, userName, displayName, password, email : string) : Result[User, QBetExceptions] =
   if 3 >= displayName.len  or displayName.len >= 26:
+    echo (displayName, displayName.len)
     return err DisplayWrongSize
   if 8 >= password.len or password.len >= 128:
-    return err PassWordWrongSize
+    return err PasswordCannotBePublic
   if 3 >= userName.len or userName.len >= 26:
-    return err UserNameWrongSize
+    return err PasswordCannotBePublic
+
+  if userName == displayName:
+    return err DisplayNameCannotEqualUserName
+  if password == displayName:
+    return err DisplayNameCannotEqualUserName
+  if password == userName:
+    return err DisplayNameCannotEqualUserName
 
   let isUserNameTaken = db.getRow(displayNameSearch, displayName)[0] != ""
   let isDisplayNameTaken = db.getRow(userNameSearch, displayName)[0] != ""
-  echo isUserNameTaken
   if isUserNameTaken:
     return err UserNameTaken
   if isDisplayNameTaken:
     return err DisplayNameTaken
   let encrypted = encryptPassword(password, aesKey)
-  insertNewUser(userName, displayName, encrypted.passwordCipher, encrypted.ivCipher, email)
-  ok()
+  let newUser = insertNewUser(db, userName, displayName, encrypted.passwordCipher, encrypted.ivCipher, email)
+  if newUser.isErr():
+    return err FailedToInsertUser
 
-proc createDepositInteraction*(user: User, gems : uint64, cryptoCurrency : string) : Deposit =
-  let totalBtc = convertGemsToBTC(int(gems))
-  let currentPrice = getLatestCoinPrice("BTC")
-  let x = now().utc
-  let timeStamp = formatForPostgres x
-  let fuck =  &"{user.userId}-{timeStamp}"
-  let newAddress = getNewAddress(client, fuck, BECH32).resultObject.getStr()
+  Result[User, QBetExceptions].ok(newUser.get())
 
-  db.exec(sql"""INSERT INTO private.UserDepositEvent
-    (UserId, TimeStarted, RecievingAddress, CoinType, PriceUsdATOTS, DepositAmount, ResultGems)
-    Values(?, UTC(), ?, 'BTC', ?, ?, ?)""", user.userId, newAddress, totalBtc*currentPrice, totalBtc, gems)
+proc createDepositInteraction*(clients : CryptoClients, db : DbConn, withdrawalMethod : WithdrawalMethod, user: User, gems : uint64) : Deposit =
+  case withdrawalMethod:
+    of BTC:
+        let t1 = getMonoTime()
+        let totalBtc = convertGemsToBTC(db, int(gems))
+        echo totalBtc
+        let currentPrice = getLatestCoinPrice(db, "BTC")
+        echo (currentPrice, totalBtc, totalBtc*currentPrice)
+        let x = now().utc
+        let fuck =  &"{user.userId}-{x}"
 
-  return Deposit(address : newAddress, amount : totalBtc)
+        let newAddress = getNewAddress(clients.btc, fuck, BECH32).resultObject.getStr()
 
-proc validateDeposits*(client : BTCClient, db : DbConn, a : UserDepositEvent) {.gcsafe.} =
+        let insert = insertUserDepositEvent(db, user.userRowId, newAddress, "BTC", currentPrice, totalBtc, int(gems))
+
+        return Deposit(address : newAddress, amount : totalBtc)
+
+proc validateDeposits*(client : BTCClient, db : DbConn, a : UserDepositEvent) : Result[int, QBetExceptions] {.gcsafe.} =
   let currentTime = now().utc
   let hours = initDuration(hours = 2)
-  if currentTime < a.timeStarted+hours:
-    discard judgeDeposit(true, false, a.rowid)
-    return
+  echo(currentTime, a.timeStarted+hours)
+  if currentTime > a.timeStarted+hours:
+    discard judgeDeposit(db, true, false, a.rowid)
+    return err(DepositTimeOut)
 
   var addressFound : BTCResponse
   {.gcsafe.}:
-    addressFound = listReceivedByAddress(client, 2, addressFilter = some(a.recievingAddress))
-  if addressFound.resultObject.len == 0:
-    return
-  let amountDeposited = addressFound.resultObject[0]["amount"].getFloat()
+    addressFound = getreceivedbyaddress(client, a.recievingAddress)
+  echo addressFound
+  if addressFound.errorCode != RpcNoError:
+    return err(BTCAddressNotFound)
+  let amountDeposited = addressFound.resultObject.getFloat()
+
   if a.depositAmount > amountDeposited:
-    return
-  discard judgeDeposit(true, true, a.rowid)
-  discard commitBalanceChange(a.userRowId, a.resultGems, a.rowId, "deposit")
+    return err NotFundedEnough
+
+  let depositJudge = judgeDeposit(db, true, true, a.rowid)
+  if depositJudge.isErr():
+    return err FailedToChangeRow
+
+  let balanceChange = commitBalanceChange(db, a.userRowId, a.resultGems, a.rowId, "deposit")
+  if balanceChange.isErr():
+      echo judgeDeposit(db, false, false, a.rowid)
+      return err FailedToChangeBalance
+  else:
+    return ok(balanceChange.get())
 
 proc judgeAllDeposits*(client : BTCClient, db : DbConn) {.gcsafe.} =
-  for row in fastRowsTyped[UserDepositEvent](db, sql"Select * from private.UserDepositEvent where finished = false"):
+  let rows = fastRowsTyped[UserDepositEvent](db, sql"Select * from private.UserDepositEvent where finished = false").toSeq()
+  for row in rows:
+    ## TODO: IMPLEMENT BACKGROUND ERROR HANDLER
     if row.isSome():
-      validateDeposits(client, db, row.get())
+      echo validateDeposits(client, db, row.get())
 
-proc createWithdrawalInteraction*(userRowId : int, target : int, gems : uint, depositType = NotCrypto ) : Result[void, QBetExceptions] =
+proc createWithdrawalInteraction*(db : DbConn, userRowId : int, target : int, gems : uint, depositType = NotCrypto ) : Result[void, QBetExceptions] =
   let gems = int(gems)
   let targetValidate = getRowTyped[WithdrawalTargets](db, sql"select * from private.WithdrawalTargets where rowid = ? and userRowId = ?", target, userRowId)
   if targetValidate.isNone():
     return err(TargetNotFound)
 
-  let gemsBalance = getUsersGems(userRowId)
+  let gemsBalance = getUsersGems(db, userRowId)
   if gemsBalance.isErr():
     return err(UserNotFound)
   if gems > gemsBalance.get():
@@ -127,53 +174,56 @@ proc createWithdrawalInteraction*(userRowId : int, target : int, gems : uint, de
 
   case depositType
     of NotCrypto, Special:
-      discard
+      return err(WithdrawalMethodNotSupported)
     of Group:
-      let coinType = targetValidate.get().coinType.get()
-      let price = getLatestCoinPrice(coinType)
-      withdrawalId = createWithdrawalEventGroup(userRowId, target, uint(gems), 6, price).get()
+      let coinType = targetValidate.get().withdrawalType
+      let price = getLatestCoinPrice(db, coinType)
+      withdrawalId = createWithdrawalEventGroup(db, userRowId, target, uint(gems), 6, price).get()
     of Single:
       ## TODO: Make conf target configurable
-      let coinType = targetValidate.get().coinType.get()
-      let price = getLatestCoinPrice(coinType)
-      withdrawalId = createWithdrawalEventSingle(userRowId, target, uint(gems), 6, price).get()
+      let coinType = targetValidate.get().withdrawalType
+      let price = getLatestCoinPrice(db, coinType)
+      withdrawalId = createWithdrawalEventSingle(db, userRowId, target, uint(gems), 6, price).get()
   echo withdrawalId
-  discard commitBalanceChange(userRowId, gems * -1, withdrawalId, "withdrawal")
+  discard commitBalanceChange(db, userRowId, gems * -1, withdrawalId, "withdrawal")
   ok()
 
-proc validateSingleWithdrawalCrypto(a : UserWithdrawalEvent) : Result[void, QBetExceptions] =
-  let targetAddress = db.getRow(sql"select Type, CryptoAddress from private.WithdrawalTargets where rowid = ? and userRowId = ?", a.withdrawalTarget, a.userRowId)
-  var withdrawalType : SupportedCrypto
+proc validateSingleWithdrawal*(clients : CryptoClients, db : DbConn, a : UserWithdrawalEvent) : Result[void, QBetExceptions] =
+  let withdrawalTargetValidate = getRowTyped[WithdrawalTargets](db, sql"select * from private.WithdrawalTargets where rowid = ? and userRowId = ?", a.withdrawalTarget, a.userRowId)
+  if withdrawalTargetValidate.isNone():
+    return err(TargetNotFound)
+  let withdrawalTarget = withdrawalTargetValidate.get()
+  var withdrawalType : WithdrawalMethod
   try:
-    withdrawalType = parseEnum[SupportedCrypto](targetAddress[0])
+    withdrawalType = parseEnum[WithdrawalMethod](withdrawalTarget.withdrawalType)
   except:
-    return err UnsupportedCrypto
+    return err UnsupportedWithdrawalMethod
 
-  let address = targetAddress[1]
-  echo address
   if a.confTargets.isNone():
     echo a
     return err(MissingConfTarget)
 
-  if targetAddress[0] == "":
-    return err(TargetNotFound)
 
-  if a.cryptoWithdrawalType.isNone():
-    return err(NoWithdrawalType)
+  if a.groupingStratagy != "single":
+    return err(IncorrectGroupingStratagy)
 
-  if a.cryptoWithdrawalType.get() != "single":
-    return err(IncorrectWithdrawalType)
-
-  let gems = getUsersGems(a.userRowId)
+  let gems = getUsersGems(db, a.userRowId)
   if gems.isErr():
     return err(UserNotFound)
   if -1 >= gems.get():
     return err(InsufficientGemsCrirical)
+  var address : string
+  if withdrawalType in cryptoWithdrawalMethods:
+    if withdrawalTarget.cryptoAddress.isNone():
+      return err MissingAddressForCryptoWithdrawal
+    else:
+      address = withdrawalTarget.cryptoAddress.get()
+
   case withdrawalType:
     of BTC:
       ##TODO: PROBABLY MAKE A price in the row.
-      let withdrawalAmount = convertGemsToBTC(a.totalGems)
-      let rawTransaction = createSingleTransaction(address, withdrawalAmount, a.confTargets.get())
+      let withdrawalAmount = convertGemsToBTC(db, a.totalGems)
+      let rawTransaction = createSingleTransaction(clients.btc, address, withdrawalAmount, a.confTargets.get())
 
       if rawTransaction.isErr():
         print rawTransaction
@@ -182,33 +232,35 @@ proc validateSingleWithdrawalCrypto(a : UserWithdrawalEvent) : Result[void, QBet
       let hex = rawTransaction.get().resultObject["hex"].getStr()
       let fee = rawTransaction.get().resultObject["fee"].getFloat()
 
-      let signed = signRawTransactionWithWallet(client, hex)
+      let signed = signRawTransactionWithWallet(clients.btc, hex)
       if signed.errorCode != RpcNoError:
+        echo signed
         return err TransactionTriedToSend
 
       let signedHex = signed.resultObject["hex"].getStr()
-      let outputTransaction = sendRawTransaction(client, signedHex)
+      let outputTransaction = sendRawTransaction(clients.btc, signedHex)
       if outputTransaction.errorCode != RpcNoError:
+        echo outputTransaction
         return err TransactionTriedToSend
       let resultTxid = outputTransaction.resultObject.getStr()
 
-      let decodedTransaction = decoderawtransaction(client, signedHex).resultObject
-      let txRowId = insertTransaction(fee, uint 1,
-          decodedTransaction, resultTxid).get()
-      let btcPrice = getLatestCoinPrice("BTC")
+      let decodedTransaction = decoderawtransaction(clients.btc, signedHex).resultObject
+      let txRowId = insertTransaction(db, fee, uint 1,
+          decodedTransaction, resultTxid)
 
-      echo insertOutputTransactionCrypto(a.rowId, txRowId, "BTC", btcPrice, withdrawalAmount, withdrawalAmount*a.priceUsdATOTS ).get()
-      echo setWithdrawalState(a.rowId, true, true)
+      if txRowId.isErr():
+        return err FailedToInsertTransaction
+
+      let btcPrice = getLatestCoinPrice(db, "BTC")
+
+      let trans = insertOutputTransactionCrypto(db, a.rowId, txRowId.get(), "BTC", btcPrice, withdrawalAmount, withdrawalAmount*a.priceUsdATOTS, fee)
+      if trans.isErr():
+        return err FailedToInsertOutgoing
+      let stateChange = setWithdrawalState(db, a.rowId, true, true)
     else:
       return err(WithdrawalMethodNotSupported)
   ok()
+
 proc judgeGroupWithdrawal*(client : BTCClient, db : DbConn) {.gcsafe.} =
-  for row in fastRowsTyped[UserWithdrawalEvent](db, sql"Select * from private.UserWithdrawalEvent where IsComplete = false and IsActive = true and CryptoWithdrawalType = 'group'"):
+  for row in fastRowsTyped[UserWithdrawalEvent](db, sql"Select * from private.UserWithdrawalEvent where IsComplete = false and IsActive = true and GroupingStratagy = 'group'"):
     echo row
-
-
-when isMainModule:
-#  let user = getUserByUsername("Albassort").get()
-#  echo createWithdrawalInteraction(user.userId, 1, 1200, Single)
-  for row in fastRowsTyped[UserWithdrawalEvent](db, sql"Select * from private.UserWithdrawalEvent where IsComplete = false and IsActive = true"):
-    echo validateSingleWithdrawalCrypto(row.get())

@@ -1,18 +1,17 @@
 import osproc
 import schedules, times, asyncdispatch
-import postgresssy
 import strutils
 import os
 import db_connector/db_postgres
 import ./api
 import btc/src/NimBTC
-import .lib/[postgresssy, btccode, cryptography, cheaporm]
+import lib/[postgresssy, btccode, cryptography, cheaporm]
 
-proc genBisqPrice(db : DbConn) =
-  let price = execProcess("""java -jar bisq/cli.jar --password="" --currency-code='usd' getbtcprice""" )
+proc genBisqPrice*(db : DbConn) =
+  let price = execProcess("""java -jar /mnt/coding/QestBet/src/bisq/cli.jar --password="" --currency-code='usd' getbtcprice""" )
   let noComma = price.replace(",", "")[0 .. ^2]
   echo noComma
-  db.exec(sql"INSERT INTO private.BisqPrice VALUES(?,?,?)", noComma, "NOW()", "BTC")
+  db.exec(sql"INSERT INTO private.BisqPrice(price, cointype) VALUES(?,?)", noComma,  "BTC")
 
 proc genBisqPriceThread() {.gcsafe.} =
   let db = makeNewDbConn()
@@ -33,4 +32,5 @@ proc startWorkers*() =
   createThread(t1, genBisqPriceThread)
   createThread(t2, judgeDeposits)
   joinThread(t2)
-startWorkers()
+when isMainModule:
+  startWorkers()

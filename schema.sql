@@ -3,8 +3,9 @@ CREATE SCHEMA private;
 CREATE SCHEMA meta;
 
 CREATE SCHEMA bets;
+CREATE EXTENSION "uuid-ossp";
 
-CREATE OR REPLACE FUNCTION UTC()
+CREATE OR REPLACE FUNCTION private.UTC()
 RETURNS timestamp AS
 $$
 BEGIN
@@ -16,7 +17,7 @@ create table private.Users (
     RowId serial primary key,
     UserId UUID not null default uuid_generate_v1mc(),
     DisplayName varchar(26) unique not null,
-    Username varchar(26) not null,
+    Username varchar(26) unique not null,
     Password BYTEA not null,
     SaltIv BYTEA not null,
     AccountCreationTime timestamp not null default UTC(),
@@ -75,8 +76,8 @@ create table private.UserWithdrawalEvent (
     IsComplete bool not null default false,
     IsActive bool not null default true,
     TotalGems decimal not null,
-    CryptoWithdrawalType varchar(16),
-    ConfTargets Decimal,
+    GroupingStratagy varchar(16) not null,
+    ConfTarget Decimal default 6,
     PriceUsdATOTS decimal not null
 );
 
@@ -199,15 +200,13 @@ create table bets.Pots(
 create table bets.MatchResult(
     RowId SERIAL PRIMARY KEY,
     MatchId int references bets.Match (RowId) not null,
-    LargestBetter UUID references private.Users (UserRowId) not null,
-
+    LargestBetter Integer references private.Users (RowId) not null,
     TotalGemsBet decimal not null,
     TotalBetters decimal not null,
     AveragePerBetter decimal not null,
     GemsBetPerHourOpen decimal not null,
     TotalGemsBetByCatagory decimal not null
-
-)
+);
 -- select ChoiceId from bets.Match where MatchId = ? and UserId = ? LIMIT 1;
 --create table bets.PotRegistry(
 --    RowId SERIAL PRIMARY KEY,

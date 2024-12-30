@@ -43,8 +43,8 @@ proc encryptPassword*(password, aesKey: string): EncryptedPassword =
   ecbc.init(aesKey, ivArray)
 
   var paddingNoise = newSeq[char](add-1)
-  echo randomBytes(paddingNoise)
-  echo randomBytes(noise)
+  discard randomBytes(paddingNoise)
+  discard randomBytes(noise)
   let paddedAndSalted = char(add) & paddingNoise.join("") & password & noise.join("")
   var encText = newString(paddedAndSalted.len)
 
@@ -67,7 +67,7 @@ proc decryptPassword*(encrypted : EncryptedPassword, aesKey : string) : string =
   decb.init(aesKey)
 
   let ivCipherPtr = cast[ptr byte](addr encrypted.ivCipher[0])
-  echo encrypted.ivCipher.high
+  discard encrypted.ivCipher.high
   var ivDecrypted: array[16, char]
   var ivDecryptedPtr = cast[ptr byte](addr ivDecrypted[0])
 
