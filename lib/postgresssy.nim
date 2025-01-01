@@ -8,6 +8,9 @@ import ./cryptography
 import strutils
 import results
 import Json
+import sugar
+import sequtils
+import std/algorithm
 type
   User* = object
     userRowId* : int
@@ -19,6 +22,8 @@ type
     accountCreationTime* : DateTime
     email* : string
     IdVerified* : bool
+    IsActive* : bool
+    IsAdminProtected* : bool
   UserDepositEvent* = object
     rowId* : int
     userRowId* : int
@@ -54,7 +59,13 @@ type
     creditCardBlockIv* : Option[string]
     cryptoAddress*  : Option[string]
   DbExceptions* = enum
-    UserNotFound
+    UserNotFound,
+    InsufficientFunds,
+    InvalidChoice,
+    InvalidMatch,
+    UnkownError
+
+
   PortableException* = object
     message* : string
     foundException* : Exception
@@ -97,18 +108,29 @@ const setWithdrawalStatePrepared = sql"""
           IsActive = ?
       WHERE RowId = ? returning RowId
   """
-const balanceChangeInsert = sql"""insert into
-    private.UserGemBalanceChange(UserRowId, Gems, EventCause, EventCauseTable) values (?,?,?,?) returning RowId"""
+const balanceChangeInsert = sql"""
+insert into private.UserGemBalanceChange
+    (UserRowId, Gems,
+    DepositRowId, WithdrawalRowId, PotRowId, MatchWiningRowId, MiscCause)
+values (?,?,
+    NULLIF(?, -1),
+    NULLIF(?, -1),
+    NULLIF(?, -1),
+    NULLIF(?, -1),
+    NULLIF(?, '')
+) returning RowId;
 
+
+"""
 const withdrawlEventSingle = sql"""insert into
   private.UserWithdrawalEvent(
   UserRowId, WithdrawalTarget, TotalGems, GroupingStratagy, ConfTarget, PriceUsdATOTS)
-  values (?,?,?, 'single', ?, ?) returning rowid"""
+  values (?,?,?, 'single', ?, ?) returning *"""
 
 const withdrawlEventGroup = sql"""insert into
   private.UserWithdrawalEvent(
   UserRowId, WithdrawalTarget, TotalGems, GroupingStratagy, ConfTarget, PriceUsdATOTS)
-  values (?,?,?, 'group', ?, ?) returning rowid"""
+  values (?,?,?, 'group', ?, ?) returning *"""
 
 const addCrytpoWithdrawlTarget = sql"""insert into private.WithdrawalTargets(UserRowId, Type, CryptoAddress) Values(?,?,?) returning rowid """
 
@@ -116,12 +138,14 @@ const getUserGemsPrepared = sql"select Gems from private.UserData where RowId = 
 
 const insertOutgoingTransaction = sql"""
 insert into private.OutgoingTransaction
-(WithdrawalEventId, PriceUsdATOTS, CoinType,    CoinValue, ValueUsd, TransactionId,    ValueUsdAtGeneration, FeeValueUsd)
+(WithdrawalEventId, PriceUsdATOTS, CoinType,
+CoinValue, ValueUsd, TransactionId,
+ValueUsdAtGeneration, FeeValueUsd)
 VALUES (?, ?, ?,    ?, ?, ?,   ?, ?) returning RowId
 """
 
 const insertTransactionLog = sql"""
-insert into private.TransactionData(Fee, NumberOfOutputs, Transaction, TxId) VALUES(?,?,?,?) returning RowId
+insert into private.TransactionData(Fee, NumberOfOutputs, Transaction, TxId, OutputTotal) VALUES(?,?,?,?, ?) returning RowId
 """
 
 const depositEvent = sql"""INSERT INTO private.UserDepositEvent
@@ -129,6 +153,19 @@ const depositEvent = sql"""INSERT INTO private.UserDepositEvent
   Values(?, UTC(), ?, ?, ?, ?, ?, ?) RETURNING RowId
   """
 
+const insertMatch = sql"""
+    insert into bets.Match(
+
+    Title, Description, Options, NumberOfOptions,CommissionPercent)
+    Values (?,?,?,?,?) returning rowid"""
+
+const allocateBetPrepared = sql"select AllocateBet(?,?,?,?)"
+
+const generateRandomBetsPrepared = sql"""
+                SELECT AllocateBet(RowId, ?, PRIVATE.RAND(?), PRIVATE.Rand(Floor(gems / 100)))
+                FROM   PRIVATE.userdata
+                WHERE  gems != 0;
+"""
 proc insertNewUser*(db : DbConn, userName, displayName, passwordBlock, saltIv, email : string) : Result[User, PortableException] =
   try:
     let result = getRowTyped[User](db, UsernameInsert, displayName, userName, passwordBlock.toHex(), saltIv.toHex(), email)
@@ -151,48 +188,33 @@ proc decryptPassword*(a : User, aesKey : string) : string =
   return decryptPassword(encrypted, aesKey)
 
 proc judgeDeposit*(db : DbConn, finished, expired : bool, rowid : int) : Result[int, PortableException] =
-  try:
-    return ok parseInt db.getRow(setDepositState, finished, expired, rowid)[0]
-  except CatchableError as e:
-    return err(formPortableException())
+    ok parseInt db.getRow(setDepositState, finished, expired, rowid)[0]
 
-proc commitBalanceChange*(db : DbConn, userRowId : int, gems : SomeInteger, foreginKeyRow : int, causeTable : string) : Result[int, PortableException] =
-  try:
-    ok parseInt db.getRow(balanceChangeInsert,  userRowId, gems, foreginKeyRow, causeTable)[0]
-  except CatchableError as e:
-    echo "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-    echo getCurrentExceptionMsg()
-    return err(formPortableException())
+proc commitBalanceChange*(db : DbConn, userRowId : int, gems : SomeInteger,
+    depositRowId = -1,
+    withdrawalRowId = -1, potRowId = -1,
+    matchWinningRowId = -1, miscReason = "") : Result[int, PortableException] =
+
+      ok parseInt db.getRow(balanceChangeInsert,  userRowId, gems,
+      depositRowId, withdrawalRowId, potRowId, matchWinningRowId, miscReason)[0]
 
 proc addCryptoWithdrawalTarget*(db : DbConn, userRowId, : int, coinType : string,  address : string) : Result[int, PortableException]  =
-  try:
     ok parseInt db.getRow(addCrytpoWithdrawlTarget, userRowId, coinType, address)[0]
-  except CatchableError as e:
-    return err(formPortableException())
 
-proc createWithdrawalEventSingle*(db : DbConn, userRowId : int, withdrawlTarget : int, gems, confTarget : uint, coinToUsd = 1.0) : Result[int, PortableException]  =
-  try:
-    ok parseInt db.getRow(withdrawlEventSingle, userRowId, withdrawlTarget, gems, confTarget, coinToUsd)[0]
-  except CatchableError as e:
-    return err(formPortableException())
-proc createWithdrawalEventGroup*(db : DbConn, userRowId : int, withdrawlTarget : int, gems : uint, confTarget : int ,coinToUsd = 1.0) : Result[int, PortableException]  =
-  try:
-    ok parseInt db.getRow(withdrawlEventGroup, userRowId, withdrawlTarget, gems, confTarget, coinToUsd)[0]
-  except CatchableError as e:
-    return err(formPortableException())
-proc insertTransaction*(db : DbConn, fee : float, NumOfOutputs : uint, transaction : JsonNode, Txid : string) : Result[int, PortableException]  =
-  try:
-    ok parseInt db.getRow(insertTransactionLog, fee, NumOfOutputs, transaction, Txid)[0]
-  except CatchableError as e:
-    return err(formPortableException())
+proc createWithdrawalEventSingle*(db : DbConn, userRowId : int, withdrawlTarget : int, gems, confTarget : uint, coinToUsd = 1.0) : Result[UserWithdrawalEvent, PortableException]  =
+    ok getRowTyped[UserWithdrawalEvent](db, withdrawlEventSingle, userRowId, withdrawlTarget, gems, confTarget, coinToUsd).get()
+
+proc createWithdrawalEventGroup*(db : DbConn, userRowId : int, withdrawlTarget : int, gems : uint, confTarget : int ,coinToUsd = 1.0) : Result[UserWithdrawalEvent, PortableException]  =
+    ok getRowTyped[UserWithdrawalEvent](db, withdrawlEventGroup, userRowId, withdrawlTarget, gems, confTarget, coinToUsd).get()
+
+proc insertTransaction*(db : DbConn, fee : float, NumOfOutputs : uint, transaction : JsonNode, Txid : string, totalOutput : float) : Result[int, PortableException]  =
+    ok parseInt db.getRow(insertTransactionLog, fee, NumOfOutputs, transaction, Txid, totalOutput)[0]
 
 proc insertOutputTransactionCrypto*(db : DbConn, withdrawalId, transactionId : int,
                                   CoinType : string,
-                                  UsdPrice, CoinValue, oldValue : float, fee : float ) : Result[int, PortableException]  =
-  try:
+                                  UsdPrice, CoinValue, oldValue, fee : float ) : Result[int, PortableException]  =
     ok parseInt db.getRow(insertOutgoingTransaction, withdrawalId, UsdPrice, CoinType, CoinValue, UsdPrice*CoinValue, transactionId,oldValue, UsdPrice * fee )[0]
-  except CatchableError as e:
-    return err(formPortableException())
+
 proc getUsersGems*(db : DbConn, userRowId : int) : Result[int, DbExceptions] =
    let output = db.getRow(getUserGemsPrepared, userRowId)[0]
    if output == "":
@@ -204,13 +226,86 @@ proc getGemConversionRate*(db : DbConn) : float =
    return parseFloat db.getRow(sql"select GemToBtc from meta.ConfigTable;")[0]
 
 proc setWithdrawalState*(db : DbConn, id : int, isComplete : bool, isActive = true) : Result[int, PortableException] =
-  try:
-    ok parseInt db.getRow(setWithdrawalStatePrepared, isComplete, isActive, id )[0]
-  except CatchableError as e:
-    return err(formPortableException())
+  ok parseInt db.getRow(setWithdrawalStatePrepared, isComplete, isActive, id )[0]
 
 proc insertUserDepositEvent*(db : DbConn, userRowId : int, newAddress, coinType : string, currentPrice, depositAmount : float, resultGems : int) : Result[int, PortableException]  =
-  try:
-    db.exec(depositEvent, userRowId, newAddress, coinType, currentPrice, depositAmount*currentPrice, depositAmount, resultGems)
-  except CatchableError as e:
-    return err(formPortableException())
+    ok parseInt db.getRow(depositEvent, userRowId, newAddress, coinType, currentPrice, depositAmount*currentPrice, depositAmount, resultGems)[0]
+
+
+proc `$`[T](a : seq[T]) : string =
+  result = "{"
+  result.add(a.join(", "))
+  result.add("}")
+
+proc createNewMatch*(db : DbConn, title, description : string, choices : seq[string], commission : float) : Option[int] =
+  return some parseInt db.getRow(insertMatch, title, description, $choices, choices.len, commission)[0]
+
+proc generateRandomBets(db : DbConn, MatchId,  choiceIndexLength : uint) =
+  db.exec(generateRandomBetsPrepared, MatchId, choiceIndexLength)
+
+proc allocateBet*(db : DbConn, userId, matchId, choiceIndex : int, gems : uint) : Result[void, DbExceptions] =
+  let enumResult = parseInt db.getRow(allocateBetPrepared, userId, matchId, choiceIndex, gems)[0]
+
+  case enumResult
+    of -1:
+      return err UserNotFound
+    of -2:
+      return err InsufficientFunds
+    of -3:
+      return err InvalidChoice
+    of -4:
+      return err InvalidMatch
+    of -5:
+      return err UnkownError
+    of 1:
+      return ok()
+    else:
+      return err UnkownError
+
+proc endMatch(db : DbConn, matchId, winningChoice : int) : Result[void, void] =
+  let matchData = db.getRow(sql"select * from bets.Match where rowId = ?", matchId)
+  echo matchData
+  if matchdata[5] == "t":
+    return err()
+  let numOfOptions = parseUint matchData[^3]
+  var totals : seq[uint]
+  for x in  1 .. numOfOptions:
+    let total = parseUint db.getRow(sql"select sum(GemsBet) from  bets.pots where MatchId = ? and ChoiceIndex = ?", matchId, x)[0]
+    totals.add(total)
+  echo numOfOptions
+
+  let total = totals.foldl(a+b)
+  echo total
+  let winningTotal = totals[winningChoice-1]
+  echo winningTotal
+  echo float(total-winningTotal)/float(winningTotal)
+  let portions = db.getAllRows(sql"""select userRowId, floor(?*(sum(GemsBet)/?)), sum(GemsBet) from  bets.pots where MatchId = ? and ChoiceIndex = ? group by userRowId""", total, winningTotal, matchId, winningChoice).map(x=>
+    (parseUint x[0], parseUint x[1], parseUint x[2])
+  )
+  let topBetter = portions.sorted((x,y)=> cmp(x[2], y[2])).reversed()[0][0]
+  echo portions
+  let totalOutput = portions.map(x=> x[1]).foldl(a+b)
+  let skimFromTop = (total-totalOutput)
+  if matchdata[^2] == "":
+    db.exec(sql"UPDATE bets.Match SET isComplete = true, TimeEnded = UTC() where rowId = ?;", matchId )
+  else:
+    db.exec(sql"UPDATE bets.Match SET isComplete = true where rowId = ?;, matchId")
+
+  db.exec(sql"""
+      insert into bets.MatchResult(
+      MatchId, LargestBetter, TotalGemsBet, TotalBetters,
+      AveragePerBetter, TotalGemsBetByCatagory)
+      Values(?, ?, ?, ?, ?, ?)
+    """,
+    matchId, topBetter, total, len(portions), len(portions)/int(total), $totals)
+  for (userId, winning, originalSum) in portions:
+    discard commitBalanceChange(db, int userId, winning, matchWinningRowId = matchId)
+
+  db.exec(sql"insert into private.HouseProfits(Gems, Reason) Values (?,?)",
+    skimFromTop, "Extra portions from MatchId=" & $matchId)
+
+
+  return ok()
+
+let db = makeNewDbConn()
+echo endMatch(db, 5, 1)

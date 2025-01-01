@@ -112,14 +112,13 @@ proc createDepositInteraction*(clients : CryptoClients, db : DbConn, withdrawalM
         let totalBtc = convertGemsToBTC(db, int(gems))
         echo totalBtc
         let currentPrice = getLatestCoinPrice(db, "BTC")
-        echo (currentPrice, totalBtc, totalBtc*currentPrice)
         let x = now().utc
         let fuck =  &"{user.userId}-{x}"
 
         let newAddress = getNewAddress(clients.btc, fuck, BECH32).resultObject.getStr()
 
         let insert = insertUserDepositEvent(db, user.userRowId, newAddress, "BTC", currentPrice, totalBtc, int(gems))
-
+        echo insert
         return Deposit(address : newAddress, amount : totalBtc)
 
 proc validateDeposits*(client : BTCClient, db : DbConn, a : UserDepositEvent) : Result[int, QBetExceptions] {.gcsafe.} =
@@ -145,7 +144,7 @@ proc validateDeposits*(client : BTCClient, db : DbConn, a : UserDepositEvent) : 
   if depositJudge.isErr():
     return err FailedToChangeRow
 
-  let balanceChange = commitBalanceChange(db, a.userRowId, a.resultGems, a.rowId, "deposit")
+  let balanceChange = commitBalanceChange(db, a.userRowId, a.resultGems, depositRowId = a.rowId)
   if balanceChange.isErr():
       echo judgeDeposit(db, false, false, a.rowid)
       return err FailedToChangeBalance
@@ -159,7 +158,7 @@ proc judgeAllDeposits*(client : BTCClient, db : DbConn) {.gcsafe.} =
     if row.isSome():
       echo validateDeposits(client, db, row.get())
 
-proc createWithdrawalInteraction*(db : DbConn, userRowId : int, target : int, gems : uint, depositType = NotCrypto ) : Result[void, QBetExceptions] =
+proc createWithdrawalInteraction*(db : DbConn, userRowId : int, target : int, gems : uint, depositType = NotCrypto ) : Result[UserWithdrawalEvent, QBetExceptions] =
   let gems = int(gems)
   let targetValidate = getRowTyped[WithdrawalTargets](db, sql"select * from private.WithdrawalTargets where rowid = ? and userRowId = ?", target, userRowId)
   if targetValidate.isNone():
@@ -170,7 +169,7 @@ proc createWithdrawalInteraction*(db : DbConn, userRowId : int, target : int, ge
     return err(UserNotFound)
   if gems > gemsBalance.get():
     return err(InsufficientGems)
-  var withdrawalId : int
+  var withdrawalEvent : UserWithdrawalEvent
 
   case depositType
     of NotCrypto, Special:
@@ -178,15 +177,46 @@ proc createWithdrawalInteraction*(db : DbConn, userRowId : int, target : int, ge
     of Group:
       let coinType = targetValidate.get().withdrawalType
       let price = getLatestCoinPrice(db, coinType)
-      withdrawalId = createWithdrawalEventGroup(db, userRowId, target, uint(gems), 6, price).get()
+      withdrawalEvent = createWithdrawalEventGroup(db, userRowId, target, uint(gems), 6, price).get()
     of Single:
       ## TODO: Make conf target configurable
       let coinType = targetValidate.get().withdrawalType
       let price = getLatestCoinPrice(db, coinType)
-      withdrawalId = createWithdrawalEventSingle(db, userRowId, target, uint(gems), 6, price).get()
-  echo withdrawalId
-  discard commitBalanceChange(db, userRowId, gems * -1, withdrawalId, "withdrawal")
-  ok()
+      withdrawalEvent = createWithdrawalEventSingle(db, userRowId, target, uint(gems), 6, price).get()
+  discard commitBalanceChange(db, userRowId, gems * -1, withdrawalRowId = withdrawalEvent.rowId)
+  ok withdrawalEvent
+
+proc sendBTC*(db : DbConn, client : BTCClient, outputs : Table[string, float],  confTargets : uint, feeResult : var float) : Result[(int), QBetExceptions]  =
+  let rawTransaction = createTransaction(client, outputs, confTargets)
+
+  if rawTransaction.isErr():
+    print rawTransaction
+    return err(insufficientFunds)
+
+  let hex = rawTransaction.get().resultObject["hex"].getStr()
+  feeResult = rawTransaction.get().resultObject["fee"].getFloat()
+
+  let signed = signRawTransactionWithWallet(client, hex)
+  if signed.errorCode != RpcNoError:
+    echo signed
+    return err TransactionTriedToSend
+
+  let signedHex = signed.resultObject["hex"].getStr()
+  let outputTransaction = sendRawTransaction(client, signedHex)
+  if outputTransaction.errorCode != RpcNoError:
+    echo outputTransaction
+    return err TransactionTriedToSend
+
+  let decodedTransaction = decoderawtransaction(client, signedHex).resultObject
+  let resultTxid = outputTransaction.resultObject.getStr()
+
+  let totalSent = outputs.values.toSeq().foldl(a+b)
+  let txRowId = insertTransaction(db, feeResult, uint len(outputs),
+      decodedTransaction, resultTxid, totalSent)
+  if txRowId.isErr():
+    ## This NEEDS! to be handled on the other side to prevent double spending
+    return err FailedToInsertTransaction
+  return ok txRowId.get()
 
 proc validateSingleWithdrawal*(clients : CryptoClients, db : DbConn, a : UserWithdrawalEvent) : Result[void, QBetExceptions] =
   let withdrawalTargetValidate = getRowTyped[WithdrawalTargets](db, sql"select * from private.WithdrawalTargets where rowid = ? and userRowId = ?", a.withdrawalTarget, a.userRowId)
@@ -221,46 +251,72 @@ proc validateSingleWithdrawal*(clients : CryptoClients, db : DbConn, a : UserWit
 
   case withdrawalType:
     of BTC:
-      ##TODO: PROBABLY MAKE A price in the row.
       let withdrawalAmount = convertGemsToBTC(db, a.totalGems)
-      let rawTransaction = createSingleTransaction(clients.btc, address, withdrawalAmount, a.confTargets.get())
+      var feeResult = 0.0
+      let transId = sendBTC(db, clients.btc, {address: withdrawalAmount}.toTable(), a.confTargets.get(), feeResult)
+      if transId.isErr():
+        if transId.error() == FailedToInsertTransaction:
+          let stateChange = setWithdrawalState(db, a.rowId, true, true)
+        return err transId.error()
 
-      if rawTransaction.isErr():
-        print rawTransaction
-        return err(insufficientFunds)
-
-      let hex = rawTransaction.get().resultObject["hex"].getStr()
-      let fee = rawTransaction.get().resultObject["fee"].getFloat()
-
-      let signed = signRawTransactionWithWallet(clients.btc, hex)
-      if signed.errorCode != RpcNoError:
-        echo signed
-        return err TransactionTriedToSend
-
-      let signedHex = signed.resultObject["hex"].getStr()
-      let outputTransaction = sendRawTransaction(clients.btc, signedHex)
-      if outputTransaction.errorCode != RpcNoError:
-        echo outputTransaction
-        return err TransactionTriedToSend
-      let resultTxid = outputTransaction.resultObject.getStr()
-
-      let decodedTransaction = decoderawtransaction(clients.btc, signedHex).resultObject
-      let txRowId = insertTransaction(db, fee, uint 1,
-          decodedTransaction, resultTxid)
-
-      if txRowId.isErr():
-        return err FailedToInsertTransaction
-
+      let stateChange = setWithdrawalState(db, a.rowId, true, true)
       let btcPrice = getLatestCoinPrice(db, "BTC")
 
-      let trans = insertOutputTransactionCrypto(db, a.rowId, txRowId.get(), "BTC", btcPrice, withdrawalAmount, withdrawalAmount*a.priceUsdATOTS, fee)
+      let trans = insertOutputTransactionCrypto(db, a.rowId, transId.get(), "BTC", btcPrice, withdrawalAmount, withdrawalAmount*a.priceUsdATOTS, feeResult)
       if trans.isErr():
         return err FailedToInsertOutgoing
-      let stateChange = setWithdrawalState(db, a.rowId, true, true)
+
     else:
       return err(WithdrawalMethodNotSupported)
   ok()
 
-proc judgeGroupWithdrawal*(client : BTCClient, db : DbConn) {.gcsafe.} =
-  for row in fastRowsTyped[UserWithdrawalEvent](db, sql"Select * from private.UserWithdrawalEvent where IsComplete = false and IsActive = true and GroupingStratagy = 'group'"):
-    echo row
+proc judgeGroupWithdrawal*(client : BTCClient, db : DbConn)  : Result[void, QBetExceptions] {.gcsafe.} =
+  {.gcsafe.}:
+    let rows = db.getAllRows(sql"""
+      SELECT uwe.rowid,
+              wt.cryptoaddress,
+              uwe.totalgems,
+              uwe.priceusdatots,
+              wt.type
+          FROM   private.userwithdrawalevent AS uwe
+                  JOIN private.withdrawaltargets AS wt
+                  ON wt.rowid = uwe.withdrawaltarget
+          WHERE  iscomplete = false
+                  AND isactive = true
+                  AND groupingstratagy = 'group'
+                  AND wt.type = 'BTC'
+          LIMIT  20;
+        """).map(x=> (parseInt x[0], x[1], parseInt x[2], parseFloat x[3], x[4] ))
+    var outputs : Table[string, float]
+
+    for row in rows:
+      let address = row[1]
+      let gems = row[2]
+      let btcValue = convertGemsToBTC(db, gems)
+      outputs[address] = btcValue
+
+    var feeResult = 0.0
+    let transId = sendBTC(db, client, outputs, uint 6, feeResult)
+    if transId.isErr():
+      if transId.error() == FailedToInsertTransaction:
+        for row in rows:
+          let rowid = row[0]
+          let stateChange = setWithdrawalState(db, rowid, true, true)
+
+      return err transId.error()
+    let transIdValid = transId.get()
+    let btcPrice = getLatestCoinPrice(db, "BTC")
+    for row in rows:
+      echo "OUTGOING"
+      let rowid = row[0]
+      let address = row[1]
+      let oldPrice = row[3]
+
+      let withdrawAmount = outputs[address]
+      let stateChange = setWithdrawalState(db, rowid, true, true)
+      let trans = insertOutputTransactionCrypto(db, rowid, transIdValid, "BTC", btcPrice, withdrawAmount, withdrawAmount*oldPrice, feeResult)
+      if trans.isErr():
+        echo "ERROR!!!"
+        return err FailedToInsertOutgoing
+
+    return ok()

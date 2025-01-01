@@ -1,8 +1,16 @@
+drop schema private cascade;
+drop schema meta cascade;
+drop schema bets cascade;
+drop schema profiling cascade;
+
 CREATE SCHEMA private;
 
 CREATE SCHEMA meta;
 
 CREATE SCHEMA bets;
+
+create schema profiling;
+
 CREATE EXTENSION "uuid-ossp";
 
 CREATE OR REPLACE FUNCTION private.UTC()
@@ -13,6 +21,25 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+CREATE OR REPLACE FUNCTION private.RAND(Max numeric)
+RETURNS int AS
+$$
+BEGIN
+    RETURN FLOOR(RANDOM() * Max) + 1;
+END;
+$$ LANGUAGE plpgsql;
+
+
+create table profiling.GeneralProfile(
+    RowId serial primary key,
+    BlockName varchar(64) not null,
+    TimeStart timestamp not null default UTC(),
+    Params JSON,
+    TimeEnd timestamp,
+    successful bool default false
+);
+
+
 create table private.Users (
     RowId serial primary key,
     UserId UUID not null default uuid_generate_v1mc(),
@@ -22,8 +49,13 @@ create table private.Users (
     SaltIv BYTEA not null,
     AccountCreationTime timestamp not null default UTC(),
     Email VARCHAR(64) not null,
-    IdVerified bool not null
+    IdVerified bool not null,
+    IsActive bool not null default true,
+    --todo: implement something to protect admin accounts
+    --pgp protection, probably.
+    IsAdminProtected bool not null default false
 );
+
 
 create table private.UserLoginEvents (
     RowId SERIAL PRIMARY KEY,
@@ -48,19 +80,11 @@ create table private.UserDepositEvent (
     TimeEnded timestamp null
 );
 
-create table private.UserGemBalanceChange (
-    RowId SERIAL PRIMARY KEY,
-    UserRowId Integer references private.Users (RowId) not null,
-    Gems decimal not null,
-    EventCause decimal not null,
-    EventCauseTable varchar(64) not null,
-    CONSTRAINT DuplicationPrevention UNIQUE (EventCause, EventCauseTable)
-);
 
 create table private.WithdrawalTargets (
     RowId SERIAL PRIMARY KEY,
     UserRowId Integer references private.Users (RowId) not null,
-    Type varchar(32),
+    Type varchar(32) not null,
     TimeAdded timestamp not null default UTC(),
     CreditCardBlob BYTEA,
     CreditCardBlobIv BYTEA,
@@ -96,26 +120,16 @@ create table private.IndexPrice (
     IndexUsed varchar(16) not null
 );
 
-Create View private.UserData as
-SELECT
-    *,
-    (
-        SELECT
-            COALESCE(Sum(gems), 0)
-        FROM
-            private.usergembalancechange AS ugbc
-        WHERE
-            ugbc.UserRowId = ud.RowId
-    ) AS Gems
-FROM
-    private.users as ud;
 
-create table meta.ConfigTable (GemToBtc decimal not null);
+
+create table meta.ConfigTable (GemToBtc decimal not null default 0.00000571);
+insert into meta.ConfigTable DEFAULT VALUES;
 
 create table private.TransactionData (
     RowId SERIAL PRIMARY KEY,
     Time TIMESTAMP not null default UTC(),
     Fee decimal not null,
+    OutputTotal decimal,
     NumberOfOutputs decimal not null,
     Transaction JSON not null,
     Txid varchar(128) not null
@@ -135,6 +149,7 @@ create table private.OutgoingTransaction (
     -- represents the change between wehn it was processed and when it went out
     ValueUsdAtGeneration decimal not null,
     TransactionId int references private.TransactionData (RowId),
+    Time timestamp not null default UTC(),
     CONSTRAINT DuplicateWithdrawalPrevention UNIQUE (WithdrawalEventId),
     CONSTRAINT EnforceCryptoPurity Check (
         (
@@ -157,32 +172,38 @@ CREATE VIEW private.TransactionAggregate AS (
         we.UserRowId,
         CoinType,
         CoinValue,
+        (CoinValue - TRUNC(Fee / NumberOfOutputs, 8)) AS RecievedAfterFees,
         TotalGems,
         ValueUsd,
         ValueUsdAtGeneration,
         Fee,
         FeeValueUsd,
         (ot.PriceUsdATOTS) As PriceUsdCurrent,
-        (we.PriceUsdATOTS) as PriceUsdOld
+        (we.PriceUsdATOTS) as PriceUsdOld,
+        NumberOfOutputs,
+        TRUNC(Fee / NumberOfOutputs, 8) AS FeePerPerson,
+        cryptoAddress
     FROM
         private.outgoingtransaction as ot
         JOIN private.userwithdrawalevent AS we ON withdrawaleventid = we.rowid
         JOIN private.withdrawaltargets AS wt ON wt.rowid = we.withdrawaltarget
         JOIN private.transactiondata AS td ON td.rowid = transactionid
         JOIN private.Users AS users ON users.rowId = we.userRowId
-
 );
 
 create table bets.Match (
     RowId SERIAL PRIMARY KEY,
+    Title varchar(64) not null,
+    Description text not null,
     TimeCreated TIMESTAMP not null default UTC(),
+    TimeToOpen TIMESTAMP default UTC(),
     IsComplete bool not null default false,
     Options varchar(64)[] not null,
-    NumOfOptions Integer not null,
+    NumberOfOptions Integer not null,
     TimeEnded timestamp,
-    CommissionPercent decimal,
+    CommissionPercent decimal not null,
     CONSTRAINT CheckLength Check (
-        array_length(Options, 1) = NumOfOptions
+        array_length(Options, 1) = NumberOfOptions
     )
 );
 
@@ -190,11 +211,11 @@ create table bets.Pots(
     RowId SERIAL PRIMARY KEY,
     MatchId int references bets.Match (RowId) not null,
     UserRowId Integer references private.Users (RowId) not null,
-    ChoiceIndex int,
-    GemsBet Decimal,
+    ChoiceIndex int not null,
+    GemsBet Decimal not null,
     CONSTRAINT PositiveGems Check (
-        GemsBet > 1
-    ),
+        GemsBet >= 1
+    )
 );
 
 create table bets.MatchResult(
@@ -204,9 +225,163 @@ create table bets.MatchResult(
     TotalGemsBet decimal not null,
     TotalBetters decimal not null,
     AveragePerBetter decimal not null,
-    GemsBetPerHourOpen decimal not null,
-    TotalGemsBetByCatagory decimal not null
+    TotalGemsBetByCatagory decimal[] not null
 );
+
+
+create table private.UserGemBalanceChange (
+    RowId SERIAL PRIMARY KEY,
+    UserRowId Integer references private.Users (RowId) not null,
+    Gems decimal not null,
+
+    depositRowId Integer references private.UserDepositEvent (RowId),
+    WithdrawalRowId Integer references private.UserWithdrawalEvent (RowId),
+    PotRowId Integer references bets.Pots (RowId),
+    MatchWinningRowId Integer references bets.MatchResult (RowId),
+    MiscCause text,
+
+    Taxed bool not null default false,
+    --- E.g 97 for 100 at 3%
+    GemsSpentInternally decimal,
+    -- E.g 3, 3% commission
+    GemsTaxed decimal,
+    CONSTRAINT CheckTaxFields Check (
+        (Taxed = false and GemsSpentInternally is NULL and GemsTaxed is NULL ) or
+        (Taxed = true and GemsSpentInternally is not NULL and GemsTaxed is not NULL)
+    )
+);
+
+
+create table private.HouseProfits (
+    RowId SERIAL PRIMARY KEY,
+    Gems decimal not null,
+    BalanceChangeId Integer references private.UserGemBalanceChange (RowId),
+    Time TIMESTAMP not null default UTC(),
+    Reason text
+);
+
+Create View private.UserData as
+SELECT
+    *,
+    (
+        SELECT
+            COALESCE(Sum(gems), 0)
+        FROM
+            private.usergembalancechange AS ugbc
+        WHERE
+            ugbc.UserRowId = ud.RowId
+    ) AS Gems
+FROM
+    private.users as ud;
+
+
+CREATE OR REPLACE FUNCTION AllocateBet
+(TargetUserRowId int, MatchRowId int, TargetChoiceIndex int, GemsChange decimal)
+RETURNS integer AS
+$$
+DECLARE
+    UserGems integer;
+    OccupiedChoiceIndex int;
+    CommissionPercentage decimal;
+    houseGems decimal;
+    submissionGems decimal;
+    PotRowId int;
+    BalanceChangeId int;
+BEGIN
+    select Gems INTO UserGems from private.UserData where rowId = TargetUserRowId;
+
+    IF UserGems IS NULL THEN
+        RAISE NOTICE 'No user found with TargetUserRowId %', TargetUserRowId;
+        return -1;
+    END IF;
+
+    IF GemsChange > UserGems THEN
+         RAISE NOTICE 'Insufficient Funds %', GemsChange;
+         return -2;
+     END IF;
+
+    select ChoiceIndex into OccupiedChoiceIndex from bets.Pots where MatchId = MatchRowId and UserRowId = TargetUserRowId;
+
+    IF OccupiedChoiceIndex != TargetChoiceIndex and OccupiedChoiceIndex is not null THEN
+        RAISE NOTICE 'Wrong Choice %, UserId = %', GemsChange, TargetUserRowId;
+        return -3;
+    END IF;
+
+    SELECT ( commissionpercent / 100)
+    INTO   commissionpercentage
+    FROM   bets.match
+    WHERE  rowid = matchrowid
+           AND iscomplete = false
+           AND ( timeended IS NULL
+                  OR timeended > Utc() );
+
+    IF commissionpercentage is NULL THEN
+        RAISE NOTICE 'MatchInvalid %', GemsChange;
+        return -4;
+    END IF;
+
+    houseGems := CEIL(commissionpercentage*GemsChange);
+    submissionGems := GemsChange-houseGems;
+    raise notice 'houseGems: %', houseGems;
+    raise notice 'submissionGems: %', submissionGems;
+
+
+    INSERT INTO bets.pots
+                (matchid,
+                userrowid,
+                choiceindex,
+                gemsbet)
+    VALUES     (matchrowid,
+                targetuserrowid,
+                targetchoiceindex,
+                submissiongems)
+    returning rowid INTO potrowid;
+
+    INSERT INTO private.usergembalancechange
+                (userrowid,
+                 gems,
+                 potrowid,
+                 Taxed,
+                 GemsSpentInternally,
+                 Gemstaxed
+                 )
+
+    VALUES     (TargetUserRowId,
+                gemschange*-1,
+                potrowid, true,
+                submissiongems,
+                houseGems
+                )
+                returning rowId into BalanceChangeId;
+
+    insert into private.HouseProfits(Gems, BalanceChangeId) Values(houseGems, BalanceChangeId);
+    return 1;
+EXCEPTION
+    WHEN OTHERS THEN
+        RAISE NOTICE 'SQLERRM = %, SQLSTATE = %',
+        SQLERRM, SQLSTATE;
+        return -5;
+END;
+$$ LANGUAGE plpgsql;
+
+
+CREATE OR REPLACE FUNCTION PreventMultiSideBetting()
+RETURNS TRIGGER AS $$
+BEGIN
+    -- Check if the email already exists in the table
+    IF EXISTS (select ChoiceIndex from bets.Pots where MatcHid = new.MatchId and new.UserRowid = UserRowId
+                and ChoiceIndex != new.ChoiceIndex
+        ) THEN
+        RAISE EXCEPTION 'You cannot bet on both sides, %', NEW.choiceindex;
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER PreventMultiSideBettingTrigger
+BEFORE INSERT ON bets.Pots
+FOR EACH ROW EXECUTE FUNCTION PreventMultiSideBetting();
+
 -- select ChoiceId from bets.Match where MatchId = ? and UserId = ? LIMIT 1;
 --create table bets.PotRegistry(
 --    RowId SERIAL PRIMARY KEY,
@@ -214,3 +389,6 @@ create table bets.MatchResult(
   --  MatchId int references bets.Match (RowId) not null,
    -- ChoiceIndex int
 --)
+--SELECT AllocateBet(RowId, 1, PRIVATE.RAND(2), PRIVATE.Rand(Floor(gems / 100)))
+--FROM   PRIVATE.userdata
+--WHERE  gems != 0;

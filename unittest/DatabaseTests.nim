@@ -73,8 +73,11 @@ createThread(bisqthread, doBisqPrice)
 var generateThread : Thread[void]
 createThread(generateThread, doGenerateThread)
 
-var userToWithdrawal = newTable[int, int]()
+var userToWithdrawalSingle = newTable[int, int]()
+var userToWithdrawalGroup = newTable[int, int]()
 
+var addressesSingle : seq[string]
+var addressesGroup : seq[string]
 suite "Database":
   test "Creating 100 Accounts":
     accounts = collect(for x in 0 .. numOfUsers: makeRandomAccount())
@@ -102,32 +105,57 @@ suite "Database":
       sleep 1000
 
     check pendingTransactions == 0
-  test "Withdrawal Testing":
-    var addresses : seq[string]
-    db.exec(sql"delete from private.UserWithdrawalEvent")
-
+  test "Creating Withdrawal Targets Single":
     for account in accounts:
-      let client = initBTCClient("http://127.0.0.1:18443/", "user", "7wFULRLmjxXSH1kqUSB2NLR3MrsYCc8l0GWP_6nccug")
       let address = getnewaddress(client, account.userName, BECH32).resultObject.getStr()
-      addresses.add(address)
+      addressesSingle.add(address)
       let withdrawlTarget = addCryptoWithdrawalTarget(db, account.userRowId, "BTC",  address)
       check withdrawlTarget.isOk()
-      userToWithdrawal[account.userRowId] = withdrawlTarget.get()
+      userToWithdrawalSingle[account.userRowId] = withdrawlTarget.get()
 
-    for (userId, target) in userToWithdrawal.pairs:
-      let withdrawal = createWithdrawalInteraction(db, userId, target, uint(gems), Single)
+  test "Individual Withdrawal Testing":
+    db.exec(sql"delete from private.outgoingtransaction")
+    db.exec(sql"delete from private.UserWithdrawalEvent cascade")
+
+    var withdrawalEvents : seq[UserWithdrawalEvent]
+    for (userId, target) in userToWithdrawalSingle.pairs:
+      let withdrawal = createWithdrawalInteraction(db, userId, target, uint(gems/2), Single)
       if withdrawal.isErr:
         echo withdrawal
       check isOk withdrawal
 
-    let withdrawalEvents = fastRowsTyped[UserWithdrawalEvent](db,
-              sql"""Select * from private.UserWithdrawalEvent where IsComplete = false and IsActive = true and GroupingStratagy = 'single'""").toSeq()
+      withdrawalEvents.add(withdrawal.get())
     for x in withdrawalEvents:
-      let result = validateSingleWithdrawal(clients, db, x.get())
+      let result = validateSingleWithdrawal(clients, db, x)
       if result.isErr:
         echo result
       check isOk result
-    sleep 1000
 
-    let amounts = collect(for x in addresses: getreceivedbyaddress(client, x).resultObject.getFloat())
-echo userToWithdrawal
+    let amounts = collect(for x in addressesSingle: getreceivedbyaddress(client, x).resultObject.getFloat())
+    for x in amounts:
+      echo x
+      check x > 0.0
+
+  test "Creating Withdrawal Targets Group":
+    for account in accounts:
+      let address = getnewaddress(client, account.userName, BECH32).resultObject.getStr()
+      addressesGroup.add(address)
+      let withdrawlTarget = addCryptoWithdrawalTarget(db, account.userRowId, "BTC",  address)
+      check withdrawlTarget.isOk()
+      userToWithdrawalGroup[account.userRowId] = withdrawlTarget.get()
+
+  test "Group Withdrawal Testing":
+    var withdrawalEvents : seq[UserWithdrawalEvent]
+    for (userId, target) in userToWithdrawalGroup.pairs:
+      let withdrawal = createWithdrawalInteraction(db, userId, target, uint(gems/2), Group)
+      if withdrawal.isErr:
+        echo withdrawal
+      check isOk withdrawal
+
+      withdrawalEvents.add(withdrawal.get())
+
+    echo judgeGroupWithdrawal(clients.btc, db)
+    let amounts = collect(for x in addressesGroup: getreceivedbyaddress(client, x).resultObject.getFloat())
+    for x in amounts:
+      echo x
+      check x > 0.0
