@@ -9,15 +9,6 @@ if (import.meta.env.DEV && !(target instanceof HTMLElement)) {
   );
 }
 
-if (import.meta.env.DEV) {
-  void import('./mocks/browser.mock').then(({ worker }) => {
-    // insert it into global window object, so we can debug the worker in runtime (e.g Chrome DevTools)
-    window.msw = { worker };
-    // start browser worker
-    return worker.start({ onUnhandledRequest: 'bypass' });
-  });
-}
-
 const app = new App({
   target,
 });
