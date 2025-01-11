@@ -6,13 +6,6 @@
 @layer base {
   html,
   body {
-    @apply bg-base-100 scroll-smooth min-h-full;
-
-    font-synthesis: none;
-    text-rendering: optimizeLegibility;
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-    -webkit-text-size-adjust: 100%;
   }
 }
 
@@ -20,4 +13,11 @@ small {
   font-weight: bold;
 
   font-size: 1vw;
+}
+
+.mid-break {
+  height: 1px;
+  border-top: 1px solid black;
+  margin-top: 1rem;
+  margin-bottom: 1rem;
 }

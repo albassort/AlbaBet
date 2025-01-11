@@ -1,178 +1,271 @@
 <script>
+  import InputText from './constituant/InputText.svelte';
+  import InputNumber from './constituant/InputNumber.svelte';
+  import CheckBox from './constituant/CheckBox.svelte';
   import BTC from '@assets/btc.png';
 
-  import TargetCard from './TargetCard.svelte';
+  import InputTextCriteria from './constituant/InputTextCriteria.svelte';
+
+  import { fly, fade, scale } from 'svelte/transition';
+
+  import { Label } from 'flowbite-svelte';
   let addObject = {
     type: 'add',
   };
-  let testObject = [
-    addObject,
-    {
-      name: 'Hello-1',
-      type: 'BTC',
-      dateCreated: '11-25-2024 13:12:24',
-      typeSpecificParams: {
-        address: '1LMcKyPmwebfygoeZP8E9jAMS2BcgH3Yip-',
+  let text = '';
+
+  function show() {
+    console.log('test');
+  }
+  let numOfGems = 2000;
+  let gemInput = 0;
+
+  let group = false;
+  let individual = false;
+  let confirmed = false;
+
+  let lastSelected = [group, individual];
+  function manageChecked(groupChange, individualChange) {
+    if (groupChange == true && individualChange == true) {
+      if (lastSelected[0] == false) {
+        individual = false;
+      } else if (lastSelected[1] == false) {
+        group = false;
+      }
+    }
+    lastSelected = [group, individual];
+  }
+
+  let criteriaName = {
+    valid: false,
+    options: [
+      {
+        text: 'Name must be between 3 and 36 characters!',
+        result: false,
+        func: (text) => {
+          return text.length >= 2 && 36 > text.length;
+        },
       },
-    },
-    {
-      name: 'Hello-1',
-      type: 'BTC',
-      dateCreated: '11-25-2024 13:12:24',
-      typeSpecificParams: {
-        address: '1LMcKyPmwebfygoeZP8E9jAMS2BcgH3Yip-',
+    ],
+  };
+
+  let criteriaAddress = {
+    valid: false,
+    options: [
+      {
+        text: 'Address must be between 25 and 35 characters',
+        result: false,
+        func: (text) => {
+          return text.length >= 25 && 36 > text.length;
+        },
       },
+      {
+        text: 'Address must start with "BC1", "1" or "3" ',
+        result: false,
+        func: (text) => {
+          if (text.length >= 3) {
+            let slice = text.slice(0, 3);
+            if (slice[0] == '1' || slice[0] == '3' || slice == 'BC1' || slice == 'bc1') {
+              return true;
+            }
+          }
+          return false;
+        },
+      },
+    ],
+  };
+
+  let withdrawalTargets = [
+    {
+      name: 'My Wallet',
+      type: 'BTC',
+      withdrwaltype: 'crypto',
     },
+
+    { name: 'Create New Wallet', withdrwaltype: 'new', type: 'new' },
   ];
 
-  let selected = -1;
+  let configOptions = {
+    withdrawalTargetInt: null,
+    withdrawalTargetObj: {},
+    submissionObject: {},
+  };
 
-  function changeSelected(i) {
-    selected = i;
+  function topSelector(val) {
+    let obj = withdrawalTargets[val];
+    group = false;
+    individual = false;
+    if (obj.type != 'new') {
+      configOptions.withdrawalTargetObj = obj;
+      configOptions.submissionObject = obj;
+      addressValid = true;
+      nameValid = true;
+    } else {
+      configOptions.submissionObject = {};
+      configOptions.withdrawalTargetObj = obj;
+      addressValid = false;
+      nameValid = false;
+    }
   }
+  function bottomSelector(val) {
+    console.log(`SELECTED ${val}`);
+    let convert = {
+      BTC: 'crypto',
+    };
+    configOptions.submissionObject.withdrwaltype = convert[val];
+  }
+  function doThing(val) {
+    console.log(val);
+  }
+
+  let showWithdrawal = false;
+
+  let nameValid = true;
+  let addressValid = true;
+  export let popup;
+  $: manageChecked(group, individual);
+  $: bottomSelector(configOptions.submissionObject.type);
+  $: doThing(configOptions.withdrawalTargetObj);
 </script>
 
-<div id="body">
-  <div id="sidebar">
-    {#each testObject as t, i}
-      <button on:click={() => changeSelected(i)} id="wrapper2">
-        <div class="card-wrapper">
-          <TargetCard object={t} />
-        </div>
-        {#if selected == i}
-          <div id="blue"></div>
-        {/if}
-      </button>
-    {/each}
-  </div>
-  <div id="display">
-    {#if selected == 0}
-      <div id="btc-input">
-        <form on:submit={() => console.log('1')}>
-          <div class="select-holder input-label">
-            <label for="method-select">Type of withdrawal target:</label>
-            <select name="method-select">
-              <option>BTC</option>
-              <option>XMR</option>
-              <option>Debit Card</option>
-            </select>
-          </div>
-
-          <div id="name-input" class="input-label">
-            <label for="name">Withdrawl Target Name:</label>
-            <input type="text" id="name" placeholder="Main Output" required />
-          </div>
-          <div id="address-input" class="input-label">
-            <label for="address">BTC Address:</label>
-            <input type="text" id="address" placeholder="bc1...." required />
-          </div>
-        </form>
+<div id="container">
+  <b>Withdrawal Gems</b>
+  <h3>You have {numOfGems} Gems</h3>
+  <div class="mid-break"></div>
+  <InputNumber placeholder="Gems" min="200" max={numOfGems} bind:value={gemInput} />
+  {#if gemInput >= 200}
+    <div in:fly out:fade>
+      <small>this is equal to {gemInput * 140} SAT</small>
+      <br />
+      <select
+        bind:value={configOptions.withdrawalTargetInt}
+        on:change={() => topSelector(configOptions.withdrawalTargetInt)}
+      >
+        {#each withdrawalTargets as obj, i}
+          <option value={i}>{obj.name}</option>
+        {/each}
+      </select>
+    </div>
+    {#if configOptions.withdrawalTargetObj.type == 'new'}
+      <div class="mid-break"></div>
+      <div id="bold-spacer">
+        <b>Create new withdrawal target</b>
       </div>
-      <button>submit</button>
+      <select bind:value={configOptions.submissionObject.type}>
+        <option selected>BTC</option>selec
+      </select>
+      <div in:fly id="withdrawal-options">
+        <InputTextCriteria
+          bind:isValid={nameValid}
+          criteria={criteriaName}
+          placeholder="Withdrawal Name"
+        />
+        <div in:fly id="input-left">
+          <InputTextCriteria
+            bind:isValid={addressValid}
+            criteria={criteriaAddress}
+            placeholder="BTC Address"
+          />
+        </div>
+      </div>
+      <div class="mid-break"></div>
     {/if}
-  </div>
+    {#if configOptions.submissionObject.withdrwaltype == 'crypto' && nameValid && addressValid}
+      <div in:fly id="withdrawal-options">
+        <CheckBox bind:checked={group} checkBoxLabel="Group Withdrawal" />
+        <CheckBox bind:checked={individual} checkBoxLabel="Individual Withdrawal" />
+      </div>
+      <div id="info">
+        {#if group}
+          <div in:fly>
+            <small
+              >By using group withdrawal, your withdrawal will happen at the next group withdrawal
+              interval
+            </small>
+            <br />
+            <p6>Pros: Lower Fees</p6>
+            <br />
+            <p6>Cons: Slower, Less Anonymus</p6>
+            <br />
+            <div class="mid-break" />
+
+            <small>Estimated Fees: 150 SAT</small>
+          </div>
+        {:else if individual}
+          <div in:fly>
+            <small>By using single withdrawal, your gems are withdrawaled immediately</small>
+            <br />
+            <p6>Pros: Faster, More Anonymus</p6>
+            <br />
+            <p6>Cons: Higher Fees</p6>
+            <div class="mid-break" />
+            <small>Estimated Fees: 2000 SAT</small>
+          </div>
+        {/if}
+      </div>
+      <div>
+        {#if individual ^ group}
+          <div in:fly out:fly>
+            <CheckBox bind:checked={confirmed} checkBoxLabel="Confirm!" />
+            <small
+              >By clicking confirm you confirm that this transaction may not be refundable</small
+            >
+          </div>
+          {#if confirmed}
+            <button
+              on:click={() => popup(true, 'Your withdrawal request was made successfully!')}
+              in:scale={{ speed: 1000 }}>Submit!</button
+            >
+          {/if}
+        {/if}
+      </div>
+    {/if}
+  {/if}
 </div>
 
 <style>
-  #body {
-    min-height: 85vh;
-    display: flex;
+  #container {
+    width: 35vw;
+    margin-bottom: 2%;
   }
-  #sidebar {
-    min-height: 85vh;
 
-    border-right: 1px solid black;
-    width: 30%;
-    overflow-x: scroll;
-    overflow-y: hidden;
+  select,
+  button {
+    border-radius: 8px;
   }
-  .card-wrapper {
-    max-height: 2.5rem;
-    width: 97%;
-    display: flex;
-  }
-  #display {
-    margin-left: 0.7vw;
-    height: 100%;
-    border-left: 1px solid black;
-    min-height: 85vh;
-    float: right;
-    width: 100%;
-    text-align: center;
-    vertical-align: middle;
-  }
-  #display::before {
-    background-color: red;
-  }
-  #sidebar::after {
-    background-color: red;
-  }
-  #blue {
-    background-color: blue;
-    width: 3%;
-  }
-  #wrapper2 {
-    width: 100%;
-    display: flex;
-    transition: background-color 50ms;
-  }
-  #wrapper2:hover {
-    background-color: darkgray;
+  #info {
+    margin-top: 1.2vh;
+    line-height: 19px;
   }
   p6 {
-    font-size: 2vw;
+    font-size: 1vw;
   }
-
-  .input-label {
-    gap: 0px;
+  #withdrawal-options {
     display: flex;
-    flex-direction: column;
-  }
-
-  #address-input,
-  #name-input {
-    width: 30%;
-  }
-  #address-input {
-    text-align: right;
-    float: right;
-  }
-
-  #name-input {
-    text-align: left;
-    float: left;
-  }
-  #btc-input {
-    height: 10rem;
-    margin-right: 10%;
-    margin-left: 10%;
-  }
-  label {
-    font-size: 1.5vw;
-  }
-  input {
-    margin: 0;
-    padding: 0;
-    font-size: 1.7vw;
-  }
-  select {
-    all: initial;
-    width: 30%;
-    height: 3vw;
-    box-sizing: border-box; /* Include padding in the element's width */
-    font-size: 2vw;
-    text-align: center; /* Centers the text inside */
-    float: center;
-    border: 0.5px solid black;
-  }
-  .select-holder {
+    gap: 2vw;
     width: 100%;
-    display: flexbox;
-    justify-items: center;
-    align-items: center;
-    text-align: center;
   }
   button {
+    height: 3vw;
+    width: 100%;
     border: 1px solid black;
+    justify-content: center;
+    vertical-align: center;
+    font-size: 1.4vw;
+    background-color: white;
+    color: black;
+    transition: color, background-color, 350ms;
+  }
+  button:hover {
+    background-color: black;
+    color: white;
+  }
+  #input-left {
+    width: 100%;
+    text-align: left;
+    float: right;
+  }
+  #bold-spacer {
+    margin-bottom: 0.5rem;
   }
 </style>

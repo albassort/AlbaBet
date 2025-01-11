@@ -4,6 +4,11 @@
   import { derived, get, writable, readable, readonly } from 'svelte/store';
   import { fly } from 'svelte/transition';
   import WithdrawalTargets from './compnents/WithdrawalTargets.svelte';
+  import SignUp from './compnents/SignUp.svelte';
+  import TOS from './compnents/TOS.svelte';
+
+  import Testing from './compnents/Testing.svelte';
+
   let mainHeight = 85;
   let currentUrl = window.location.href;
   function sleep(ms) {
@@ -11,8 +16,11 @@
   }
 
   let showErrorPopup = false;
-
-  async function popUp() {
+  let hasError = false;
+  let message = 'placeholder message';
+  async function popup(success, inputMessage) {
+    message = inputMessage;
+    hasError = !success;
     showErrorPopup = true;
     await sleep(2500);
     showErrorPopup = false;
@@ -22,7 +30,13 @@
 <main id="main">
   <div class={showErrorPopup ? 'show' : ''} id="exception-popup">
     {#if showErrorPopup}
-      <h2 in:fly={{ y: -10, delay: 20 }} out:fly={{ y: -10, delay: 20 }}>lole</h2>
+      <div
+        class={hasError ? 'error' : 'no-error'}
+        in:fly={{ y: -10, delay: 20 }}
+        out:fly={{ y: -10, delay: 20 }}
+      >
+        {message}
+      </div>
     {/if}
   </div>
   <div id="top-padder"></div>
@@ -37,7 +51,7 @@
   </sticky-header>
 
   <main id="true-body">
-    <WithdrawalTargets />
+    <TOS />
   </main>
   <div class="border"></div>
   <footer>
@@ -75,7 +89,11 @@
     justify-content: center;
     align-items: center;
     height: 0;
+    width: 100%;
     transition: height 100ms;
+    position: fixed;
+    layer: 999;
+    height: 1rem;
   }
   #exception-popup.show {
     height: 5vh;
@@ -88,6 +106,7 @@
     text-align: center;
     justify-content: center;
     align-items: center;
+    margin-top: 1.5rem;
   }
   #logo {
     width: 5rem;
@@ -128,6 +147,8 @@
     margin-right: 2.5vw;
     min-height: 85vh;
     border: solid black 1px;
+    display: flex;
+    justify-content: center;
   }
   #true-body::after {
     background-color: black;
@@ -145,5 +166,11 @@
   #love {
     float: center;
     text-align: center;
+  }
+  .no-error {
+    background-color: lightgreen;
+  }
+  .error {
+    background-color: black;
   }
 </style>
