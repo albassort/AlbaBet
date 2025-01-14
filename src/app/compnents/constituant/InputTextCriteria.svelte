@@ -57,6 +57,7 @@
   .input-wrapper label.label-shown {
     font-size: 9px;
     margin-left: 0.5rem;
+    margin-bottom: 0.1rem;
 
     height: 30%;
     visibility: visible;

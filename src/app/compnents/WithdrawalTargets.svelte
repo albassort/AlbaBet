@@ -155,12 +155,14 @@
         <option selected>BTC</option>selec
       </select>
       <div in:fly id="withdrawal-options">
-        <InputTextCriteria
-          bind:isValid={nameValid}
-          criteria={criteriaName}
-          placeholder="Withdrawal Name"
-        />
-        <div in:fly id="input-left">
+        <div in:fly>
+          <InputTextCriteria
+            bind:isValid={nameValid}
+            criteria={criteriaName}
+            placeholder="Withdrawal Name"
+          />
+        </div>
+        <div in:fly>
           <InputTextCriteria
             bind:isValid={addressValid}
             criteria={criteriaAddress}
@@ -245,6 +247,9 @@
     gap: 2vw;
     width: 100%;
   }
+  #withdrawal-options * {
+    width: 50%;
+  }
   button {
     height: 3vw;
     width: 100%;
@@ -260,11 +265,7 @@
     background-color: black;
     color: white;
   }
-  #input-left {
-    width: 100%;
-    text-align: left;
-    float: right;
-  }
+
   #bold-spacer {
     margin-bottom: 0.5rem;
   }

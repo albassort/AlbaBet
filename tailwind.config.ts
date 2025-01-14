@@ -5,6 +5,9 @@ import type { Config } from 'tailwindcss';
 import defaultTheme from 'tailwindcss/defaultTheme';
 
 export default {
+  corePlugins: {
+    preflight: false, // Disable preflight (reset) styles
+  },
   content: ['./index.html', './src/**/*.{html,js,svelte,ts}'],
   darkMode: 'class', // default 'media'
   theme: {
@@ -21,38 +24,4 @@ export default {
     },
   },
   plugins: [typography, forms, daisyui],
-  daisyui: {
-    logs: false,
-    themes: [
-      'light',
-      'dark',
-      'cupcake',
-      'bumblebee',
-      'emerald',
-      'corporate',
-      'synthwave',
-      'retro',
-      'cyberpunk',
-      'valentine',
-      'halloween',
-      'garden',
-      'forest',
-      'aqua',
-      'lofi',
-      'pastel',
-      'fantasy',
-      'wireframe',
-      'black',
-      'luxury',
-      'dracula',
-      'cmyk',
-      'autumn',
-      'business',
-      'acid',
-      'lemonade',
-      'night',
-      'coffee',
-      'winter',
-    ],
-  },
 } satisfies Config;

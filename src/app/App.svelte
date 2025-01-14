@@ -6,6 +6,7 @@
   import WithdrawalTargets from './compnents/WithdrawalTargets.svelte';
   import SignUp from './compnents/SignUp.svelte';
   import TOS from './compnents/TOS.svelte';
+  import Deposit from './compnents/Deposit.svelte';
 
   import Testing from './compnents/Testing.svelte';
 
@@ -41,17 +42,17 @@
   </div>
   <div id="top-padder"></div>
 
-  <sticky-header id="header">
+  <header-header id="header">
     <div id="logo">
       <img alt="logo" src={logo} />
     </div>
     <a>Deposit</a>
     <a>Withdrawal</a>
     <a>Bet</a>
-  </sticky-header>
+  </header-header>
 
   <main id="true-body">
-    <TOS />
+    <Deposit {popup} />
   </main>
   <div class="border"></div>
   <footer>
@@ -88,12 +89,13 @@
     text-align: center;
     justify-content: center;
     align-items: center;
-    height: 0;
     width: 100%;
     transition: height 100ms;
     position: fixed;
     layer: 999;
-    height: 1rem;
+    height: 2rem;
+    top: 0;
+    left: 0;
   }
   #exception-popup.show {
     height: 5vh;
@@ -110,7 +112,11 @@
   }
   #logo {
     width: 5rem;
-    margin-right: 2rem;
+    height: 5rem;
+  }
+  #logo img {
+    width: 5rem;
+    height: 5rem;
   }
   a {
     font-size: 1.6vw;
@@ -164,6 +170,7 @@
     font-size: 1vw;
   }
   #love {
+    margin-top: 2rem;
     float: center;
     text-align: center;
   }

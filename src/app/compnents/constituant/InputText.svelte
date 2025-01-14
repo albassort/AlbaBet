@@ -33,7 +33,7 @@
     border-radius: 8px;
   }
   .input-wrapper label {
-    margin-left: 0.5rem;
+    margin-left: 0.3rem;
 
     font-size: 0px;
     height: 0%;
@@ -43,7 +43,9 @@
   }
   .input-wrapper label.label-shown {
     font-size: 9px;
-    margin-left: 0.5rem;
+    margin-bottom: 0.15rem;
+
+    margin-left: 0.3rem;
 
     height: 30%;
     visibility: visible;
@@ -52,7 +54,7 @@
   .input-wrapper input {
     height: 33%;
     all: unset;
-    padding-left: 0.5rem;
+    margin-left: 0.3rem;
   }
   #disabled {
     background-color: lightgray;
