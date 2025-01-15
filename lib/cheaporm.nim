@@ -11,7 +11,7 @@ import db_connector/db_postgres
 #type  canSerialize* = concept x
 #    isSome x
 #    isNone x
-proc parsePostgresTime(a : string) : DateTime =
+proc parsePostgresTime*(a : string) : DateTime =
   var year, month, day, hour, minute, second, microsecond: int
   var identifier: string
   if scanf(a, "$i-$i-$i $i:$i:$i.$i", year, month, day, hour, minute, second, microsecond):

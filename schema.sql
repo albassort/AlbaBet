@@ -57,12 +57,12 @@ create table private.Users (
 );
 
 
-create table private.UserLoginEvents (
+create table private.UserLoginEvent (
     RowId SERIAL PRIMARY KEY,
     UserRowId Integer references private.Users (RowId) not null,
     LoginTime timestamp not null default UTC(),
     IpAddress inet not null,
-    RequestHeader Text not null
+    RequestHeader Json not null
 );
 
 create table private.UserDepositEvent (
@@ -89,6 +89,8 @@ create table private.WithdrawalTargets (
     CreditCardBlob BYTEA,
     CreditCardBlobIv BYTEA,
     CryptoAddress varchar(256),
+    Name varchar(64) not null,
+
     CONSTRAINT DuplicateAddressPrevention UNIQUE (CryptoAddress, UserRowId)
 );
 
@@ -122,8 +124,41 @@ create table private.IndexPrice (
 
 
 
-create table meta.ConfigTable (GemToBtc decimal not null default 0.00000571);
+create table meta.ConfigTable (
+    GemToBtc decimal not null default 0.00000571
+);
+
+create table meta.Login (
+    -- 604800 seconds = 2 weeks
+    ValidLengthSeconds decimal not null default 604800
+);
+
 insert into meta.ConfigTable DEFAULT VALUES;
+
+insert into meta.Login DEFAULT VALUES;
+
+create table private.TokenIssued(
+    RowId SERIAL PRIMARY KEY,
+    UserRowId Integer references private.Users (RowId) not null,
+    Token text not null,
+    TimeIssued TIMESTAMP not null default UTC(),
+    Duration Decimal not null,
+    TimeExpires TIMESTAMP not null,
+    JsonObject json not null,
+    IsRevoked bool not null default false,
+    TimeRevoked TIMESTAMP
+);
+
+create table private.FailedLoginAttempt(
+    RowId SERIAL PRIMARY KEY,
+    IpAddress inet not null,
+    Headers json not null,
+    Time TIMESTAMP not null default UTC(),
+    UserName varchar(128) not null,
+    Password BYTEA not null,
+    SaltIv BYTEA not null,
+    Email  varchar(128) not null
+);
 
 create table private.TransactionData (
     RowId SERIAL PRIMARY KEY,

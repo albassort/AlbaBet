@@ -2,7 +2,7 @@
 import std/unittest
 import random
 import ../lib/postgresssy
-import ../api
+import ../apiimpl
 import ../lib/btccode
 import nimcrypto
 import db_connector/db_postgres

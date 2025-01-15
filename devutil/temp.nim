@@ -2,7 +2,7 @@
 import std/unittest
 import random
 import ../lib/postgresssy
-import ../api
+import ../apiimpl
 import ../lib/btccode
 import nimcrypto
 import db_connector/db_postgres
@@ -90,8 +90,7 @@ for x in 0 .. accounts.high:
 
 var i = 100
 var pendingTransactions = 100
-while (i != 0 and pendingTransactions != 0) :
-  echo i
+while (i != 0 and pendingTransactions != 0):
   let pending = db.getRow(sql"select count(*) From private.UserDepositEvent where Finished = false;")
   pendingTransactions = parseInt(pending[0])
   judgeAllDeposits(client, db)

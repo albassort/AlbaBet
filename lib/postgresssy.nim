@@ -1,8 +1,7 @@
 import db_connector/db_postgres
 import strutils
-import uuid4
 import times
-import cheaporm
+import ./cheaporm
 import std/options
 import ./cryptography
 import strutils
@@ -11,6 +10,8 @@ import Json
 import sugar
 import sequtils
 import std/algorithm
+import jsony
+import tables
 type
   User* = object
     userRowId* : int
@@ -78,7 +79,6 @@ template formPortableException() : PortableException =
 proc makeNewDbConn*() : DbConn =
   return db_postgres.open("/run/postgresql", "new_user", "password", "qbet")
 
-
 const UsernameInsert = sql"""insert into private.Users(
                 DisplayName,
                 UserName,
@@ -88,7 +88,15 @@ const UsernameInsert = sql"""insert into private.Users(
                 IdVerified)
     values(?, ?, decode(?, 'hex'), decode(?, 'hex'), ?, false) returning *
   """
-const getUser = sql"select * from private.Users where Username = ?"
+
+const passordAttemptInsert = sql"""insert into private.FailedLoginAttempt(
+    IpAddress, Headers, UserName, Password, SaltIv, Email)
+    values(?, ?, ?, decode(?, 'hex'), decode(?, 'hex'), ?) returning Rowid
+  """
+
+const getUser = sql"select * from private.Users where Username = ? and IsActive = true"
+
+const getUserByUserId = sql"select * from private.Users where Rowid = ? and IsActive = true"
 
 const bisqPriceQuery = sql"select price from private.BisqPrice where cointype = ? order by time desc LIMIT 1;"
 
@@ -166,6 +174,17 @@ const generateRandomBetsPrepared = sql"""
                 FROM   PRIVATE.userdata
                 WHERE  gems != 0;
 """
+
+const insertToken = sql"""insert into private.TokenIssued(
+    UserRowId,
+    Token,
+    TimeIssued,
+    Duration,
+    TimeExpires,
+    JsonObject
+) VALUES (?, ?, ?, ?, ?, ?) returning rowid
+""";
+
 proc insertNewUser*(db : DbConn, userName, displayName, passwordBlock, saltIv, email : string) : Result[User, PortableException] =
   try:
     let result = getRowTyped[User](db, UsernameInsert, displayName, userName, passwordBlock.toHex(), saltIv.toHex(), email)
@@ -307,5 +326,18 @@ proc endMatch(db : DbConn, matchId, winningChoice : int) : Result[void, void] =
 
   return ok()
 
-let db = makeNewDbConn()
-echo endMatch(db, 5, 1)
+proc insertPasswordAttempt*(db : DbConn, ip, username, password, saltiv, email : string, headers : Table[string, string]) : Option[int] =
+  try:
+    let row = db.getRow(passordAttemptInsert, ip, toJson headers, username, password.toHex(), saltiv.toHex(), email)
+    return some parseint(row[0])
+  except:
+    none[int]()
+
+proc logJWT*(db : DbConn,
+  userRowId : int, token : string, startTime, expireTime : DateTime, duration : int, data : JsonNode) : int =
+
+  return parseInt db.getRow(insertToken,
+    userRowId, token,  startTime, duration, expireTime, data )[0]
+
+proc getUserByRowid*(db : DbConn, id : int) : Option[User] =
+  return getRowTyped[User](db, getUserByUserId, id)

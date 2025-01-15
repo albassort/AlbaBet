@@ -31,7 +31,7 @@ proc createTransaction*(client : BTCClient, outputs : Table[string, float], conf
   else:
     let sendingOptions = %* {"add_to_wallet" : false, "subtract_fee_from_outputs" : %* feeTaker}
     result = send(client, outputs, some(confTarget), options = sendingOptions)
-    estimate = estimateSmartFee(client, some(confTarget), some(Economical)).resultObject["feerate"].getFloat()
+    estimate = estimateSmartFee(client, confTarget, some(Economical)).resultObject["feerate"].getFloat()
 
   let rawHex = result.resultObject["hex"].getStr()
   let funded = fundrawtransaction(client, rawHex, %* {"fee_rate" : estimate})
