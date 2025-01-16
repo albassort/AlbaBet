@@ -117,16 +117,18 @@ proc createDepositInteraction*(clients : CryptoClients, db : DbConn, withdrawalM
   case withdrawalMethod:
     of BTC:
         let t1 = getMonoTime()
+        echo "weird bug1"
         let totalBtc = convertGemsToBTC(db, int(gems))
-        echo totalBtc
         let currentPrice = getLatestCoinPrice(db, "BTC")
+        echo "weird bug2"
         let x = now().utc
         let fuck =  &"{user.userId}-{x}"
-
-        let newAddress = getNewAddress(clients.btc, fuck, BECH32).resultObject.getStr()
-
+        echo "weird bug4"
+        let meow = getNewAddress(clients.btc, fuck, BECH32)
+        echo "weird bug5"
+        let newAddress = meow.resultObject.getStr()
+        echo "weird bug3"
         let insert = insertUserDepositEvent(db, user.userRowId, newAddress, "BTC", currentPrice, totalBtc, int(gems))
-        echo insert
         return Deposit(address : newAddress, amount : totalBtc)
 
 proc validateDeposits*(client : BTCClient, db : DbConn, a : UserDepositEvent) : Result[int, QBetExceptions] {.gcsafe.} =
@@ -339,6 +341,7 @@ proc signJsonObject*(jwtObject : JsonNode, jwtKey : string = getJWSKey()) : stri
    })
   token.sign(jwtKey)
   return $token
+
 proc validateLogin*(db : DbConn, userName, email, password : string, aesKey = getAesKey())  : Result[User, QBetExceptions] {.gcsafe.} =
   let user = getUserByUsername(db, userName)
   if user.isNone():
@@ -352,6 +355,3 @@ proc validateLogin*(db : DbConn, userName, email, password : string, aesKey = ge
     return err(IncorrectPassword)
   else:
     return ok(existingUser)
-
-
-echo signJsonObject(%* {"Pizza" : "pasta"})

@@ -6,6 +6,8 @@ import std/options
 import std/uri
 import tables
 import strscans
+import ../btc/src/NimBTC
+
 import db_connector/db_postgres
 
 #type  canSerialize* = concept x
@@ -56,6 +58,7 @@ proc assignFromString[T](a : string, b : var T) {.gcsafe.}  =
       var dereference = newVariable[]
       assignFromString(a, dereference)
       b = some(dereference)
+
 proc convertRow*[T](row: Row) : Option[T] {.gcsafe.}  =
  # echo row
   try:

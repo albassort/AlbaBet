@@ -91,7 +91,9 @@ create table private.WithdrawalTargets (
     CryptoAddress varchar(256),
     Name varchar(64) not null,
 
-    CONSTRAINT DuplicateAddressPrevention UNIQUE (CryptoAddress, UserRowId)
+    CONSTRAINT DuplicateAddressPrevention UNIQUE (CryptoAddress, UserRowId).
+    CONSTRAINT DuplicateNamePrevention UNIQUE (Name, UserRowId)
+
 );
 
 create table private.UserWithdrawalEvent (

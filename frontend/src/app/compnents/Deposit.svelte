@@ -7,37 +7,72 @@
   import BTC from '@assets/btc.png';
   import InputTextCriteria from './constituant/InputTextCriteria.svelte';
   import Copyable from './constituant/Copyable.svelte';
+  import QrCode from 'svelte-qrcode';
 
   import { onMount } from 'svelte';
   import { fly, fade, scale } from 'svelte/transition';
   let showDepositFourm = true;
   let amount = 0;
+  let token =
+    'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHBpcmVzQnkiOjE3Mzc1Nzc4OTQsInRpbWVJc3N1ZWQiOjE3MzY5NzMwOTQsInVzZXJOYW1lIjoiQWxiYXNzb3J0IiwiZGlzcGxheU5hbWUiOiJMT0xFQUxCQSIsImR1cmF0aW9uIjo2MDQ4MDB9.uUj8yy6imCMGG8uj-hei15Lgqa2fkXD-B5gS0I5KApc';
+  /*
+  let svg = '';
+  function svgToString(svg) {
+    let gzipData = atob(svg);
+    let uint8Array = new Uint8Array(gzipData.length);
+    for (let i = 0; i < gzipData.length; i++) {
+      uint8Array[i] = gzipData.charCodeAt(i);
+    }
+    const decompressed = fzstd.decompress(uint8Array);
+    const decoder = new TextDecoder('utf-8'); // You can specify other encodings like 'utf-16', etc.
+    return decoder.decode(decompressed);
+  }
+*/
+  let currentRequest = null;
+  async function makeDepositRequest() {
+    let requestBody = JSON.stringify({
+      depositMethod: 'BTC',
+      amount: amount,
+    });
+    console.log(requestBody);
+    let request = await fetch('http://localhost:7070/deposit', {
+      method: 'POST',
+      headers: {
+        Authorization: token,
+        'Content-Type': 'application/json',
+      },
+      body: requestBody,
+    });
+    let json = await request.json();
+    console.log(json);
+
+    currentRequest = json;
+  }
 </script>
 
 <div id="container">
-  <button on:click={() => (showDepositFourm = !showDepositFourm)} id="create-deposit"
-    >Crete new deposit</button
-  >
-  <div id="big-space">
-    {#if showDepositFourm}
-      <div in:fly id="depositFourm">
-        <b>Create New Deposit Request:</b>
-        <label>Deposit Method</label>
-        <select> <option>BTC</option></select>
-        <InputNumber bind:value={amount} min={200} max={4000000} placeholder="Gem Amount" />
-        <small>This is equal to {amount * 160} SAT</small>
-        <button>Create Withdrawal Request</button>
-        <div class="mid-break" />
-
-        <Copyable text="bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4" <Copyable />
-        <small
-          >^ Deposit {amount * 160} SAT to the wallet above in order to recieve {amount} gems!</small
-        >
+  <div in:fly id="depositFourm">
+    <b>Create New Deposit Request:</b>
+    <label>Deposit Method</label>
+    <select> <option>BTC</option></select>
+    <InputNumber bind:value={amount} min={200} max={4000000} placeholder="Gem Amount" />
+    <small>This is equal to {amount * 567} SAT</small>
+    <button on:click={makeDepositRequest}>Create Withdrawal Request</button>
+    <div class="mid-break" />
+    {#if currentRequest != null}
+      <div id="qr">
+        <QrCode value={currentRequest.body.address} />
       </div>
+      <Copyable text={currentRequest.body.address} />
+      <small
+        >^ Deposit {currentRequest.body.amountBTC} BTC to the wallet above in order to recieve {amount}
+        gems!</small
+      >
     {/if}
   </div>
-  <div id="table-container">
-    <table>
+
+  <div hidden id="table-container">
+    <table hidden>
       <thead>
         <tr>
           <th>Time of withdrawal Creation</th>
@@ -138,6 +173,7 @@
       </tbody>
     </table>
   </div>
+  hif
 </div>
 
 <style>
@@ -176,16 +212,17 @@
     display: flexbox;
     flex-direction: column;
     display: block;
-    height: 100%;
+    min-height: 100%;
   }
   #depositFourm {
     display: flex;
     flex-direction: column;
-    text-align: left;
-    justify-content: left;
+    text-align: lcentereft;
+    justify-content: center;
     padding-left: 20px;
     margin-top: 5vh;
-    height: 100%;
+    min-height: 30rem;
+    overflow: scroll;
     width: 50%;
     border: 1px solid black;
   }
@@ -194,5 +231,15 @@
   }
   tr {
     text-align: left;
+  }
+  svg {
+    height: 50px;
+    width: 50px;
+  }
+  #qr {
+    width: 50px;
+  }
+  button:active {
+    background-color: black;
   }
 </style>

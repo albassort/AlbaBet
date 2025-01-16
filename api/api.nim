@@ -9,19 +9,50 @@ import json
 import results
 import times
 import jwt
-
+import strformat
+import std/base64
 import ../lib/postgresssy
 import ../lib/cryptography
-
+import zstd/compress
 import db_connector/db_postgres
 import ../apiimpl
+import ../btc/src/NimBTC
 
-type ApiData = object
-  db : DbConn
-
-type Response[T] = object
-  successful : bool
-  body : T
+type
+  ApiData = object
+    db : DbConn
+    cryptoClients : CryptoClients
+  Response[T] = object
+    successful : bool
+    body : T
+  PersonalInfo = object
+    zip : int
+    address : string
+    state : string
+    city : string
+    firstName : string
+    lastName : string
+  RegisterRequest = object
+    username : string
+    displayName : string
+    password : string
+    email : string
+    personalInfo : Option[PersonalInfo]
+  NewWithdrawalTarget = object
+    name : string
+    case withdrawalMethod: WithdrawalMethod
+      of BTC:
+        address : string
+  DepositEvent = object
+    depositMethod : WithdrawalMethod
+    amount : uint
+  DepositResponse = object
+    case withdrawalMethod: WithdrawalMethod
+      of BTC:
+        #TODO: INCLUDE EXPIRE TIME
+        address : string
+        amountBTC : float
+        gems : uint
 
 proc makeResponse[T](successful : bool, a : T) : string =
   var responseObject = new Response[T]
@@ -31,6 +62,7 @@ proc makeResponse[T](successful : bool, a : T) : string =
 
 proc init() : ApiData =
   result.db = makeNewDbConn()
+  result.cryptoClients.btc = initBTCClient("http://127.0.0.1:18443/", "user", "7wFULRLmjxXSH1kqUSB2NLR3MrsYCc8l0GWP_6nccug")
 
 proc onUncaughtException(a : Request, b : ApiData) =
   a.respond(500, "")
@@ -83,10 +115,24 @@ proc validateParams(a : JsonNode, b : varargs[string])  : bool =
 
 
 proc respondJson(length : int) : TableRef[string, string] =
-  result = newTable({"Content-Type" : "application/json", "content-length" : $length})
+  result = newTable({"Content-Type" : "application/json",
+
+    "content-length" : $length,
+
+    "Access-Control-Allow-Origin" : "*"})
+
+proc respondPreflight() : TableRef[string, string] =
+  result = newTable({
+      "Access-Control-Allow-Origin" : "*",
+      "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
+      "Access-Control-Allow-Headers": "Authorization, Content-Type"
+
+  })
 
 
-proc Login(a : Request, b : ApiData) =
+
+
+proc login(a : Request, b : ApiData) =
 
   let body = parseJson a.body
   let params = validateParams(body, "username", "password", "email")
@@ -136,6 +182,106 @@ proc Login(a : Request, b : ApiData) =
   )
 
 
+proc register(a : Request, b : ApiData) =
+  let body =
+    try:
+      (parseJson a.body).to(RegisterRequest)
+    except CatchableError as e:
+      echo e[]
+      a.respond(400, "Missing/Incorrect paramaters!")
+      return
+
+  var signUpResult = signUp(b.db, body.username, body.displayname, body.password, body.email)
+  if signupResult.isErr():
+    let err = signUpResult.error()
+    a.respond(400, &"Failed to register ({$signUpResult})")
+    return
+
+  login(a,b)
+
+proc createWithdrawalTarget(a : Request, b : ApiData) =
+  let user = checkBarrer(a,b)
+  if user.isNone():
+    return
+  let verifiedUser = user.get()
+  let body =
+    try:
+      (parseJson a.body).to(NewWithdrawalTarget)
+    except CatchableError as e:
+      a.respond(400, "Missing/Incorrect paramaters!")
+      return
+  case body.withdrawalMethod:
+    of BTC:
+      let length = body.address.len
+      if not (length > 25 and 50 >= length):
+        a.respond(400, "Invalid BTC Address! 1 ")
+        return
+      let start = body.address[0 .. 1]
+      if start[0] != '1' and start[0] != '3' and start != "bc":
+        a.respond(400, "Invalid BTC Address! 2 ")
+        return
+
+      let addressValidate = validateAddress(b.cryptoClients.btc, body.address)
+      if not addressValidate.hasResult:
+        a.respond(400, "Invalid BTC Address! 3")
+        return
+        #do debug thing
+      let valid = addressValidate.resultObject["isvalid"].getBool()
+      if not valid:
+        a.respond(400, "Invalid BTC Address 4!")
+        return
+
+      let name = b.db.getRow(sql"select * from private.WithdrawalTargets where name = ? or CryptoAddress = ? limit 1", body.name, body.address)[0]
+      if name.len != 0:
+        a.respond(400, "Name/Address already taken by other target!")
+        return
+
+      let newWithdrawalTarget = addCryptoWithdrawalTarget(b.db, verifiedUser.userRowId, $(body.withdrawalMethod), body.address)
+
+      a.respond(200, "YAY!")
+      return
+
+
+proc createDepositEvent(a : Request, b : ApiData) =
+  #TODO: Randomly this just doesn't work and idk why.'
+  echo a.body
+  echo a.headers
+  let body =
+    try:
+      (parseJson a.body).to(DepositEvent)
+    except CatchableError as e:
+      echo e[]
+      a.respond(400, "Missing/Incorrect paramaters!")
+      return
+
+  let user = checkBarrer(a,b)
+  if user.isNone():
+    return
+  let verifiedUser = user.get()
+
+  echo "before"
+  let deposit = createDepositInteraction(b.cryptoClients, b.db, body.depositMethod, verifiedUser, body.amount)
+  #[#
+    let qr = newQR(deposit.address)
+    let presented = qr.printSvg("#1d2021","#98971a",100,100)
+    var compressed = compress(presented, level=22).encode()
+    responseObject[].qrCode = compressed
+  #]#
+  let responseObject = new DepositResponse
+
+  responseObject[].address = deposit.address
+  responseObject[].amountBTC = deposit.amount
+  responseObject[].gems = body.amount
+  echo deposit
+  echo "kill"
+  let response = makeResponse(true, responseObject[])
+  echo "kill2"
+  let headers = respondJson(response.len)
+  echo "kill3"
+  a.respond(200, response, headers)
+  echo "kil4"
+  return
+#proc createDepositRequest(a : Request, b : ApiData) =
 proc doThing(a : Request, b : ApiData) =
   try:
     let user = checkBarrer(a,b)
@@ -146,21 +292,38 @@ proc doThing(a : Request, b : ApiData) =
   except CatchableError as e:
     echo e[]
 
+
+
 var paths : Table[string, proc(a: Request, b: ApiData){.gcsafe.}]
 paths["/"] = doThing
-paths["login"] = Login
-let handler = initHandler[ApiData](init, paths, 12, onUncaughtException)
+paths["login"] = login
+paths["register"] = register
+paths["createWithdrawalTarget"] = createWithdrawalTarget
+paths["deposit"] = createDepositEvent
 
+
+#[
+let test = (%*{
+  "name" : "LOLE",
+  "withdrawalMethod": "BTC",
+  "address" : "123"
+}).to(NewWithdrawalTarget)
+]#
+
+let handler = initHandler[ApiData](init, paths, 12, onUncaughtException)
 let socket = newSocket()
 socket.setSockOpt(OptReusePort, true)
-socket.bindAddr(Port(7069))
+socket.bindAddr(Port(7070))
 socket.listen()
 while true:
   var request = getRequest(socket)
   #Checks for invalid requests.
   if request.isNone():
+    echo "No!"
     continue
   else:
     let req = request.get()
-    echo req.path
+    if req.verb == HttpOptions:
+      req.respond(200, "", respondPreflight())
+      continue
     dispatch(req, handler)
