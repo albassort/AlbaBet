@@ -29,6 +29,7 @@
 </script>
 
 <main id="main">
+  {@html string}
   <div class={showErrorPopup ? 'show' : ''} id="exception-popup">
     {#if showErrorPopup}
       <div

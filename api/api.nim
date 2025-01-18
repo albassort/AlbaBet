@@ -20,6 +20,9 @@ import zstd/compress
 import db_connector/db_postgres
 import ../apiimpl
 import pretty
+import os
+import sets
+import brotli
 type
   ApiData = object
     db : DbConn
@@ -103,6 +106,22 @@ type
     percentageLeft : float
 
     indexToGems : Table[uint, uint]
+  KeepAlivePacketType = enum
+    NewConnection, SendMessageToPath, SendMessageToUser, SendMessageToAll
+  KeepAlivePacket = object
+    message : string
+    case pakcetType: KeepAlivePacketType
+      of NewConnection:
+        request : Request
+      of SendMessageToPath:
+        path : string
+      of SendMessageToUser:
+        userRowId : int
+      of SendMessageToAll:
+        loggedIn : bool
+  CompressionOptions = enum
+    None, ZSTD, BR
+
 proc procNameAux*(name:cstring): string =
   let temp=($name).rsplit('_', 2)
     #CHECKME: IMPROVE; the magic '4' chosen to be enough for most cases
@@ -137,11 +156,47 @@ template logException[T](a : Request, b : ApiData, params : T,  bodyName = "", b
   except:
     echo (a.path, toJson params, bodyName, procName())
 
+proc makeJsonHeaders(a : Request, compressionMethod : var CompressionOptions) : TableRef[string, string] =
+  result = newTable({"Content-Type" : "application/json", "Access-Control-Allow-Origin" : "*"})
+
+
+  if "Accept-Encoding" notin a.headers:
+    compressionMethod = None
+    return
+  else:
+    let options = a.headers["Accept-Encoding"].split(", ").toHashSet()
+    if "zstd" in options:
+      compressionMethod = ZSTD
+    elif "br" in options:
+      compressionMethod = BR
+
+    result["Content-Encoding"] =
+      case compressionMethod:
+        of ZSTD:
+          "zstd"
+        of BR:
+          "br"
+        of None:
+          return
+
 template respondJson[T](a : Request, b : ApiData, successful : bool, params : T) =
   let response = makeResponse(successful, params)
-  echo response
-  let headers = respondJson(response.len)
-  a.respond(200, response, headers)
+  var compressionMethod : CompressionOptions
+  var headers = makeJsonheaders(a, compressionMethod)
+  let compressedResponse =
+    case compressionMethod
+      of ZSTD:
+        let compressed = compress(response, level=22)
+        let compressedString = newString(compressed.len)
+        copyMem(addr compressedString[0], addr compressed[0], compressed.len)
+        compressedString
+      of BR:
+        compressBrotli(response)
+      of None:
+        response
+
+  headers["content-length"] = $(compressedResponse.len)
+  a.respond(200, compressedResponse, headers)
 
 proc makeResponse[T](successful : bool, a : T) : string =
   var responseObject = new Response[T]
@@ -232,12 +287,6 @@ proc validateParams(a : JsonNode, b : varargs[string])  : bool =
   return true
 
 
-proc respondJson(length : int) : TableRef[string, string] =
-  result = newTable({"Content-Type" : "application/json",
-
-    "content-length" : $length,
-
-    "Access-Control-Allow-Origin" : "*"})
 
 proc respondPreflight() : TableRef[string, string] =
   result = newTable({
@@ -469,6 +518,7 @@ proc getUserData(a : Request, b : ApiData) =
   response[].IdVerified = verifiedUser.IdVerified
   response[].gems = gems
   echo response[]
+
   print toJson response
   respondJson(a,b, true, response[])
 
@@ -541,6 +591,12 @@ let test = (%*{
   "address" : "123"
 }).to(NewWithdrawalTarget)
 ]#
+
+proc manageKeepAliveConnections(a : ptr Channel[KeepAlivePacket]) =
+  var numOfConnections = 0
+
+  while true:
+    let request = a[].tryRecv()
 
 let handler = initHandler[ApiData](init, paths, 12, onUncaughtException)
 let socket = newSocket()
