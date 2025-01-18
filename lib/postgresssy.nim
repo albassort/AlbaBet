@@ -13,7 +13,7 @@ import std/algorithm
 import jsony
 import tables
 type
-  User* = object
+  User* = object of RootObj
     userRowId* : int
     userId* : string
     displayName* : string
@@ -38,8 +38,6 @@ type
     finished* : bool
     expired* : bool
     TimeEnded* : Option[DateTime]
-
-
   UserWithdrawalEvent* = object
     rowId* : int
     userRowId* : int
@@ -51,6 +49,7 @@ type
     groupingStratagy* : string
     confTargets* : Option[uint]
     priceUsdATOTS* : float
+    timeCompleted* : Option[DateTime]
   WithdrawalTargets* = object
     rowId* : int
     userRowId* : int
@@ -59,6 +58,9 @@ type
     creditCardBlock* : Option[string]
     creditCardBlockIv* : Option[string]
     cryptoAddress*  : Option[string]
+    name* : string
+    IsActive* : bool
+
   DbExceptions* = enum
     UserNotFound,
     InsufficientFunds,
@@ -113,13 +115,14 @@ const setWithdrawalStatePrepared = sql"""
       UPDATE private.UserWithdrawalEvent
       SET
           IsComplete = ?,
-          IsActive = ?
+          IsActive = ?,
+          TimeCompleted = UTC()
       WHERE RowId = ? returning RowId
   """
 const balanceChangeInsert = sql"""
 insert into private.UserGemBalanceChange
     (UserRowId, Gems,
-    DepositRowId, WithdrawalRowId, PotRowId, MatchWiningRowId, MiscCause)
+    DepositRowId, WithdrawalRowId, PotRowId, MatchWinningRowId, MiscCause)
 values (?,?,
     NULLIF(?, -1),
     NULLIF(?, -1),
@@ -140,7 +143,7 @@ const withdrawlEventGroup = sql"""insert into
   UserRowId, WithdrawalTarget, TotalGems, GroupingStratagy, ConfTarget, PriceUsdATOTS)
   values (?,?,?, 'group', ?, ?) returning *"""
 
-const addCrytpoWithdrawlTarget = sql"""insert into private.WithdrawalTargets(UserRowId, Type, CryptoAddress) Values(?,?,?) returning rowid """
+const addCrytpoWithdrawlTarget = sql"""insert into private.WithdrawalTargets(UserRowId, Type, CryptoAddress, Name) Values(?,?,?,?) returning rowid """
 
 const getUserGemsPrepared = sql"select Gems from private.UserData where RowId = ?"
 
@@ -217,8 +220,9 @@ proc commitBalanceChange*(db : DbConn, userRowId : int, gems : SomeInteger,
       ok parseInt db.getRow(balanceChangeInsert,  userRowId, gems,
       depositRowId, withdrawalRowId, potRowId, matchWinningRowId, miscReason)[0]
 
-proc addCryptoWithdrawalTarget*(db : DbConn, userRowId, : int, coinType : string,  address : string) : Result[int, PortableException]  =
-    ok parseInt db.getRow(addCrytpoWithdrawlTarget, userRowId, coinType, address)[0]
+
+proc addCryptoWithdrawalTarget*(db : DbConn, userRowId, : int, coinType : string,  address : string, name : string) : Result[int, PortableException]  =
+    ok parseInt db.getRow(addCrytpoWithdrawlTarget, userRowId, coinType, address, name)[0]
 
 proc createWithdrawalEventSingle*(db : DbConn, userRowId : int, withdrawlTarget : int, gems, confTarget : uint, coinToUsd = 1.0) : Result[UserWithdrawalEvent, PortableException]  =
     ok getRowTyped[UserWithdrawalEvent](db, withdrawlEventSingle, userRowId, withdrawlTarget, gems, confTarget, coinToUsd).get()
@@ -259,7 +263,7 @@ proc `$`[T](a : seq[T]) : string =
 proc createNewMatch*(db : DbConn, title, description : string, choices : seq[string], commission : float) : Option[int] =
   return some parseInt db.getRow(insertMatch, title, description, $choices, choices.len, commission)[0]
 
-proc generateRandomBets(db : DbConn, MatchId,  choiceIndexLength : uint) =
+proc generateRandomBets*(db : DbConn, MatchId,  choiceIndexLength : uint) =
   db.exec(generateRandomBetsPrepared, MatchId, choiceIndexLength)
 
 proc allocateBet*(db : DbConn, userId, matchId, choiceIndex : int, gems : uint) : Result[void, DbExceptions] =
@@ -281,7 +285,7 @@ proc allocateBet*(db : DbConn, userId, matchId, choiceIndex : int, gems : uint) 
     else:
       return err UnkownError
 
-proc endMatch(db : DbConn, matchId, winningChoice : int) : Result[void, void] =
+proc endMatch*(db : DbConn, matchId, winningChoice : int) : Result[void, void] =
   let matchData = db.getRow(sql"select * from bets.Match where rowId = ?", matchId)
   echo matchData
   if matchdata[5] == "t":

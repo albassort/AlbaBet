@@ -11,13 +11,15 @@ import times
 import jwt
 import strformat
 import std/base64
-import ../lib/postgresssy
-import ../lib/cryptography
+import sequtils
+import sugar
+import times
+import ../lib/[postgresssy,cryptography,cheaporm]
+import ../btc/src/NimBTC
 import zstd/compress
 import db_connector/db_postgres
 import ../apiimpl
-import ../btc/src/NimBTC
-
+import pretty
 type
   ApiData = object
     db : DbConn
@@ -43,7 +45,7 @@ type
     case withdrawalMethod: WithdrawalMethod
       of BTC:
         address : string
-  DepositEvent = object
+  DepositRequest = object
     depositMethod : WithdrawalMethod
     amount : uint
   DepositResponse = object
@@ -53,6 +55,93 @@ type
         address : string
         amountBTC : float
         gems : uint
+  DepositEventUserFacing = object
+    timeStarted : Unix
+    recievingAddress : string
+    coinType : string
+    depositAmount : float
+    gems : uint
+    finished : bool
+    expired : bool
+    timeEnded : Option[Unix]
+  WithdrawalEventRequest = object
+    name : string
+    amount : uint
+    stratagy : GroupingStratagy
+  LoginRequest = object
+    password : string
+    username : string
+    email : string
+  UserWithdrawalEventResponse = object
+    time : Unix
+    isComplete : bool
+    isActive : bool
+    totalGems : int
+    groupingStratagy : string
+    targetName : string
+    timeCompleted : Option[DateTime]
+  UserDataResponse = object
+    userId : string
+    displayName : string
+    username : string
+    accountCreationTime* : Unix
+    email : string
+    IdVerified : bool
+    gems*: uint64
+  AllocateBetRequest = object
+    amount : uint
+    choiceIndex : uint
+    matchIndex : uint
+  GenericResponse[T] = object
+    code : T
+  BetResponse = object
+    totalOnBet : uint
+    totalUserBet : uint
+    totalLeft : uint
+    totalRight : uint
+    returnRate : float
+    percentageLeft : float
+
+    indexToGems : Table[uint, uint]
+proc procNameAux*(name:cstring): string =
+  let temp=($name).rsplit('_', 2)
+    #CHECKME: IMPROVE; the magic '4' chosen to be enough for most cases
+    # EG: bar_baz_9c8JPzPvtM9azO6OB23bjc3Q_3
+  if temp.len>=3 and temp[2].len < 4:
+    ($name).rsplit('_', 2)[0]
+  else:
+    # EG: foo_9c8JPzPvtM9azO6OB23bjc3Q
+    ($name).rsplit('_', 1)[0]
+
+template procName*: string =
+  var name2: cstring
+  {.emit: "`name2` = __func__;".}
+  procNameAux(name2)
+
+template ApiJsonRequest[T](a : Request, b : ApiData, body : var T, verifiedUser : var User) =
+  body =
+    try:
+      (parseJson a.body).to(T)
+    except CatchableError as e:
+      a.respond(400, "Missing/Incorrect paramaters!")
+      return
+
+  let user = checkBarrer(a,b)
+  if user.isNone():
+    return
+  verifiedUser = user.get()
+
+template logException[T](a : Request, b : ApiData, params : T,  bodyName = "", bodyExec : untyped) =
+  try:
+    bodyExec
+  except:
+    echo (a.path, toJson params, bodyName, procName())
+
+template respondJson[T](a : Request, b : ApiData, successful : bool, params : T) =
+  let response = makeResponse(successful, params)
+  echo response
+  let headers = respondJson(response.len)
+  a.respond(200, response, headers)
 
 proc makeResponse[T](successful : bool, a : T) : string =
   var responseObject = new Response[T]
@@ -67,7 +156,36 @@ proc init() : ApiData =
 proc onUncaughtException(a : Request, b : ApiData) =
   a.respond(500, "")
 
+proc `%`(a : Unix) : JsonNode =
+  newJInt(int(a))
 
+proc dumpHook(s : var string; v : DateTime) =
+  s = $(v.toTime().toUnix())
+
+proc parseIntFromParams(key : string, default : int, params : Table[string, string]) : int =
+  let keyCaps = key.capitalizeAscii()
+  result =
+    if key notin params:
+      default
+    else:
+      try:
+        parseInt(params[keyCaps])
+      except:
+        default
+
+proc parseUintFromParams(key : string, default : uint, params : Table[string, string]) : uint =
+  let keyCaps = key.toUpperAscii()
+
+  echo (keyCaps,params)
+  result =
+    if keyCaps notin params:
+      default
+    else:
+      try:
+        parseUint(params[keyCaps])
+      except CatchableError as e:
+        echo e[]
+        default
 
 proc checkBarrer(a : Request, b : ApiData) : Option[User] =
   if "Authorization" notin a.headers:
@@ -124,30 +242,23 @@ proc respondJson(length : int) : TableRef[string, string] =
 proc respondPreflight() : TableRef[string, string] =
   result = newTable({
       "Access-Control-Allow-Origin" : "*",
-      "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
+      "Access-Control-Allow-Methods": "POST, GET",
       "Access-Control-Allow-Headers": "Authorization, Content-Type"
 
   })
 
-
-
-
 proc login(a : Request, b : ApiData) =
+  let body =
+    try:
+      (parseJson a.body).to(LoginRequest)
+    except CatchableError as e:
+      a.respond(400, "Missing/Incorrect paramaters!")
+      return
 
-  let body = parseJson a.body
-  let params = validateParams(body, "username", "password", "email")
-  if not params:
-    a.respond(400, "")
-    return
-
-  let userName = body["username"].getStr()
-  let password = body["password"].getStr()
-  let email = body["email"].getStr()
-
-  let isValid = validateLogin(b.db, userName, email, password)
+  let isValid = validateLogin(b.db, body.username, body.email, body.password)
   if isValid.isErr():
-    let encryptedPassword = encryptPassword(password, getAesKey())
-    let attempt = insertPasswordAttempt(b.db, a.address, username, encryptedPassword.passwordCipher, encryptedPassword.ivCipher, email, a.headers)
+    let encryptedPassword = encryptPassword(body.password, getAesKey())
+    let attempt = insertPasswordAttempt(b.db, a.address, body.username, encryptedPassword.passwordCipher, encryptedPassword.ivCipher, body.email, a.headers)
     if attempt.isNone:
       echo "!"
     a.respond(401, "")
@@ -174,8 +285,8 @@ proc login(a : Request, b : ApiData) =
   let response = makeResponse(true, {
       "token" : token
   })
-  let headers = respondJson(response.len)
-  a.respond(200, response, headers)
+
+  respondJson(a,b, true, response)
 
   b.db.exec(sql"insert into private.UserLoginEvent(UserRowId, IpAddress, RequestHeader) Values(?,?,?) ",
     user.userRowId, a.address, toJson(a.headers)
@@ -194,22 +305,16 @@ proc register(a : Request, b : ApiData) =
   var signUpResult = signUp(b.db, body.username, body.displayname, body.password, body.email)
   if signupResult.isErr():
     let err = signUpResult.error()
-    a.respond(400, &"Failed to register ({$signUpResult})")
+
     return
 
   login(a,b)
 
 proc createWithdrawalTarget(a : Request, b : ApiData) =
-  let user = checkBarrer(a,b)
-  if user.isNone():
-    return
-  let verifiedUser = user.get()
-  let body =
-    try:
-      (parseJson a.body).to(NewWithdrawalTarget)
-    except CatchableError as e:
-      a.respond(400, "Missing/Incorrect paramaters!")
-      return
+  var verifiedUser : User
+  var body : NewWithdrawalTarget
+  ApiJsonRequest[NewWithdrawalTarget](a, b, body, verifiedUser)
+
   case body.withdrawalMethod:
     of BTC:
       let length = body.address.len
@@ -231,56 +336,35 @@ proc createWithdrawalTarget(a : Request, b : ApiData) =
         a.respond(400, "Invalid BTC Address 4!")
         return
 
-      let name = b.db.getRow(sql"select * from private.WithdrawalTargets where name = ? or CryptoAddress = ? limit 1", body.name, body.address)[0]
-      if name.len != 0:
+      let name = b.db.getRow(sql"select * from private.WithdrawalTargets where userRowId = ? and (name = ? or CryptoAddress = ?) and IsActive = true limit 1", verifiedUser.userRowId, body.name, body.address)
+      print name
+      if name[0].len != 0:
         a.respond(400, "Name/Address already taken by other target!")
         return
 
-      let newWithdrawalTarget = addCryptoWithdrawalTarget(b.db, verifiedUser.userRowId, $(body.withdrawalMethod), body.address)
+      let newWithdrawalTarget = addCryptoWithdrawalTarget(b.db, verifiedUser.userRowId, $(body.withdrawalMethod), body.address, body.name)
 
-      a.respond(200, "YAY!")
+      a.respond(200, "")
       return
 
 
 proc createDepositEvent(a : Request, b : ApiData) =
   #TODO: Randomly this just doesn't work and idk why.'
-  echo a.body
-  echo a.headers
-  let body =
-    try:
-      (parseJson a.body).to(DepositEvent)
-    except CatchableError as e:
-      echo e[]
-      a.respond(400, "Missing/Incorrect paramaters!")
-      return
+  var verifiedUser : User
+  var body : DepositRequest
+  ApiJsonRequest[DepositRequest](a, b, body, verifiedUser)
 
-  let user = checkBarrer(a,b)
-  if user.isNone():
+  if 200 > body.amount:
+    a.respond(400, "Deposit amount must be at least 200 gems!")
     return
-  let verifiedUser = user.get()
-
-  echo "before"
   let deposit = createDepositInteraction(b.cryptoClients, b.db, body.depositMethod, verifiedUser, body.amount)
-  #[#
-    let qr = newQR(deposit.address)
-    let presented = qr.printSvg("#1d2021","#98971a",100,100)
-    var compressed = compress(presented, level=22).encode()
-    responseObject[].qrCode = compressed
-  #]#
   let responseObject = new DepositResponse
-
   responseObject[].address = deposit.address
   responseObject[].amountBTC = deposit.amount
   responseObject[].gems = body.amount
-  echo deposit
-  echo "kill"
-  let response = makeResponse(true, responseObject[])
-  echo "kill2"
-  let headers = respondJson(response.len)
-  echo "kill3"
-  a.respond(200, response, headers)
-  echo "kil4"
-  return
+
+  respondJson(a,b, true, responseObject[])
+
 #proc createDepositRequest(a : Request, b : ApiData) =
 proc doThing(a : Request, b : ApiData) =
   try:
@@ -292,15 +376,163 @@ proc doThing(a : Request, b : ApiData) =
   except CatchableError as e:
     echo e[]
 
+proc getDepositEvents(a : Request, b : ApiData) =
+  let user = checkBarrer(a,b)
+  if user.isNone():
+    return
+
+  let verifiedUser = user.get()
+  let params = convertUriQueryToTable a.path
+
+  let page = parseUintFromParams("page", uint 0, params)
+  let eventCount = parseUintFromParams("page-length", uint 50, params)
+
+  let offset =
+    if page == 0 or eventCount == 0:
+      0
+    else:
+      int(1*(eventCount*page))
+
+  echo (page, eventCount, offset)
+  let totalEvents = parseInt b.db.getRow(sql"""
+                select count(*) from private.UserDepositEvent where userRowId = ?
+  """, verifiedUser.userRowId)[0]
+
+  let events = fastRowsTyped[DepositEventUserFacing](b.db, sql"""select
+      TimeStarted, RecievingAddress, CoinType,
+      DepositAmount, ResultGems, Finished, Expired, TimeEnded from private.UserDepositEvent where userRowId = ? order by RowId asc LIMIT 50 OFFSET ?""",
+      verifiedUser.userRowId, offset).toSeq()
+
+  print events
+
+  let responseResult  = %* {
+    "page" : page,
+    "page-length" :eventCount,
+    "totalEvents" : totalEvents,
+    "events" : events
+  }
+
+  respondJson(a,b, true, responseResult)
+
+proc createWithdrawalEvent(a : Request, b : ApiData) =
+  var verifiedUser : User
+  var body : WithdrawalEventRequest
+  ApiJsonRequest[WithdrawalEventRequest](a, b, body, verifiedUser)
+
+  if 200 > body.amount:
+    a.respond(400, "Withdrawal amount must be at least 200 gems!")
+    return
+
+  if body.name.len > 64 or 3 > body.name.len:
+    a.respond(400, "Invalid name length!")
+
+  #TODO: ADD IS ACTIVE COLUMN FOR WITHDRAWALTARGETS
+  let target = b.db.getRow(sql"""select rowId from private.WithdrawalTargets where userRowId = ? and Name = ? and IsActive = true""",
+    verifiedUser.userRowid, body.name
+  )[0]
+
+  if target.len == 0:
+    a.respond(400, "No withdrawal target found!")
+    return
+  let request = createWithdrawalInteraction(b.db, verifiedUser.userRowId, parseInt target, body.amount, body.stratagy )
+  if request.isErr():
+    a.respond(400, $request.error())
+    return
+
+  let validRequest = request.get()
+  var result = new UserWithdrawalEventResponse
+
+  result[].targetName = body.name
+  result[].time = toUnix validRequest.time
+  result[].isComplete = validRequest.isComplete
+  result[].isActive = validRequest.isActive
+  result[].groupingStratagy = validRequest.groupingStratagy
+  result[].timeCompleted =  validRequest.timeCompleted
+
+  respondJson(a,b, true, result[])
+
+proc getUserData(a : Request, b : ApiData) =
+  let user = checkBarrer(a,b)
+  if user.isNone():
+    return
+  let verifiedUser = user.get()
+
+  let gems = parseUint b.db.getRow(sqL"select gems from private.userData where rowId = ?", verifiedUser.userRowId)[0]
+
+  var response = new UserDataResponse
+
+  response[].userId = verifiedUser.userId
+  response[].displayName = verifiedUser.displayName
+  response[].username = verifiedUser.username
+  response[].accountCreationTime = toUnix verifiedUser.accountCreationTime
+  response[].email = verifiedUser.email
+  response[].IdVerified = verifiedUser.IdVerified
+  response[].gems = gems
+  echo response[]
+  print toJson response
+  respondJson(a,b, true, response[])
+
+proc makeBet(a : Request, b : ApiData) =
+  var verifiedUser : User
+  var body : AllocateBetRequest
+  ApiJsonRequest[AllocateBetRequest](a, b, body, verifiedUser)
+
+  let betResult = allocateBet(b.db, verifiedUser.userRowId, int body.matchIndex, int body.choiceIndex, body.amount)
+
+  if betResult.isErr():
+    var response : GenericResponse[string]
+    response.code = $betResult.error()
+    respondJson(a,b, false, response)
+    return
+
+  let gemsByChoiceIndex = b.db.getAllRows(sql"select choiceIndex, sum(GemsBet) from bets.pots where matchid = ? group by choiceindex", body.matchIndex)
+
+  let numberOfOptions = parseUint b.db.getRow(sql"select NumberOfOptions from bets.Match where rowId = ?",
+      body.matchIndex)[0]
+
+  let userBet = parseUint b.db.getRow(sql"select sum(GemsBet) from bets.Pots where MatchId = ? and UserRowId = ?",
+      body.matchIndex, verifiedUser.userRowId)[0];
+
+  var optionsToBet = initTable[uint, uint]()
+
+  var totalOnBet : uint
+  for x in gemsByChoiceIndex:
+    let choice = parseUint x[0]
+    let gems = parseUint x[1]
+    totalOnBet+=gems
+    optionsToBet[choice] = gems
+
+  for x in 1 .. numberOfOptions:
+    if x notin optionsToBet:
+      optionsToBet[x] = 0
+
+  let totalLeft = optionsToBet[body.choiceIndex]
+  let totalRight =  totalOnBet-totalLeft
+  let percentOfUserSide =  (int(userBet) / int totalLeft )*100
+  let returnRate =  (int(userBet) / int(totalOnBet) )
+  var betResponse : BetResponse
+
+  betResponse.returnRate = returnRate
+  betResponse.totalOnBet = userBet
+  betResponse.totalLeft = totalLeft
+  betResponse.totalRight = totalRight
+  betResponse.percentageLeft = percentOfUserSide
+  betResponse.indexToGems = optionsToBet
+
+  respondJson(a,b, true, betResponse)
+
 
 
 var paths : Table[string, proc(a: Request, b: ApiData){.gcsafe.}]
 paths["/"] = doThing
 paths["login"] = login
 paths["register"] = register
-paths["createWithdrawalTarget"] = createWithdrawalTarget
+paths["createwithdrawaltarget"] = createWithdrawalTarget
 paths["deposit"] = createDepositEvent
-
+paths["depositevents"] = getDepositEvents
+paths["withdrawal"] = createWithdrawalEvent
+paths["userinfo"] = getUserData
+paths["bet"] = makeBet
 
 #[
 let test = (%*{

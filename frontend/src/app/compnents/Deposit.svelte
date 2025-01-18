@@ -8,7 +8,6 @@
   import InputTextCriteria from './constituant/InputTextCriteria.svelte';
   import Copyable from './constituant/Copyable.svelte';
   import QrCode from 'svelte-qrcode';
-
   import { onMount } from 'svelte';
   import { fly, fade, scale } from 'svelte/transition';
   let showDepositFourm = true;
@@ -173,7 +172,6 @@
       </tbody>
     </table>
   </div>
-  hif
 </div>
 
 <style>
@@ -185,61 +183,5 @@
     justify-items: center;
     text-align: center;
     padding-bottom: 2px;
-  }
-  #create-deposit {
-    width: 80px;
-  }
-  th {
-    text-align: left;
-    border-bottom: 0.5px solid lightgray;
-  }
-  .spacer {
-    width: 30px;
-  }
-  #big-space {
-    display: flex;
-    justify-content: center;
-    width: 100%;
-    min-height: 300px;
-  }
-  table {
-    bottom: 0;
-    padding-top: 10%;
-    padding-bottom: 4%;
-    width: 100%;
-  }
-  #table-container {
-    display: flexbox;
-    flex-direction: column;
-    display: block;
-    min-height: 100%;
-  }
-  #depositFourm {
-    display: flex;
-    flex-direction: column;
-    text-align: lcentereft;
-    justify-content: center;
-    padding-left: 20px;
-    margin-top: 5vh;
-    min-height: 30rem;
-    overflow: scroll;
-    width: 50%;
-    border: 1px solid black;
-  }
-  copyable {
-    font-size: 20px;
-  }
-  tr {
-    text-align: left;
-  }
-  svg {
-    height: 50px;
-    width: 50px;
-  }
-  #qr {
-    width: 50px;
-  }
-  button:active {
-    background-color: black;
   }
 </style>

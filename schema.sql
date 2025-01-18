@@ -90,10 +90,9 @@ create table private.WithdrawalTargets (
     CreditCardBlobIv BYTEA,
     CryptoAddress varchar(256),
     Name varchar(64) not null,
-
-    CONSTRAINT DuplicateAddressPrevention UNIQUE (CryptoAddress, UserRowId).
+    IsActive bool default true,
+    CONSTRAINT DuplicateAddressPrevention UNIQUE (CryptoAddress, UserRowId),
     CONSTRAINT DuplicateNamePrevention UNIQUE (Name, UserRowId)
-
 );
 
 create table private.UserWithdrawalEvent (
@@ -106,7 +105,8 @@ create table private.UserWithdrawalEvent (
     TotalGems decimal not null,
     GroupingStratagy varchar(16) not null,
     ConfTarget Decimal default 6,
-    PriceUsdATOTS decimal not null
+    PriceUsdATOTS decimal not null,
+    TimeCompleted timestamp null
 );
 
 create table private.BisqPrice (

@@ -10,10 +10,10 @@ import ../btc/src/NimBTC
 
 import db_connector/db_postgres
 
-#type  canSerialize* = concept x
-#    isSome x
-#    isNone x
+type Unix* = distinct uint64
+
 proc parsePostgresTime*(a : string) : DateTime =
+  echo a
   var year, month, day, hour, minute, second, microsecond: int
   var identifier: string
   if scanf(a, "$i-$i-$i $i:$i:$i.$i", year, month, day, hour, minute, second, microsecond):
@@ -24,6 +24,8 @@ proc parsePostgresTime*(a : string) : DateTime =
   else:
     raise new CatchableError
 
+proc toUnix*(a : DateTime) : Unix =
+  result = Unix a.toTime().toUnix()
 
 proc assignFromString[T](a : string, b : var T) {.gcsafe.}  =
   let boolConverstionTable = {"f" : false, "t" : true}.toTable()
@@ -43,6 +45,12 @@ proc assignFromString[T](a : string, b : var T) {.gcsafe.}  =
       b = 0
   when b is DateTime:
     b = parsePostgresTime(a)
+  when b is Time:
+    let date = parsePostgresTime(a)
+    b = date.toTime()
+  when b is Unix:
+    let date = parsePostgresTime(a)
+    b = toUnix date
   when b is bool:
     if a in boolConverstionTable:
       b = boolConverstionTable[a]

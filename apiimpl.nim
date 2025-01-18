@@ -117,17 +117,12 @@ proc createDepositInteraction*(clients : CryptoClients, db : DbConn, withdrawalM
   case withdrawalMethod:
     of BTC:
         let t1 = getMonoTime()
-        echo "weird bug1"
         let totalBtc = convertGemsToBTC(db, int(gems))
         let currentPrice = getLatestCoinPrice(db, "BTC")
-        echo "weird bug2"
         let x = now().utc
         let fuck =  &"{user.userId}-{x}"
-        echo "weird bug4"
         let meow = getNewAddress(clients.btc, fuck, BECH32)
-        echo "weird bug5"
         let newAddress = meow.resultObject.getStr()
-        echo "weird bug3"
         let insert = insertUserDepositEvent(db, user.userRowId, newAddress, "BTC", currentPrice, totalBtc, int(gems))
         return Deposit(address : newAddress, amount : totalBtc)
 
@@ -148,6 +143,7 @@ proc validateDeposits*(client : BTCClient, db : DbConn, a : UserDepositEvent) : 
   let amountDeposited = addressFound.resultObject.getFloat()
 
   if a.depositAmount > amountDeposited:
+    echo (a.depositAmount, amountDeposited)
     return err NotFundedEnough
 
   let depositJudge = judgeDeposit(db, true, true, a.rowid)
@@ -170,7 +166,7 @@ proc judgeAllDeposits*(client : BTCClient, db : DbConn) {.gcsafe.} =
 
 proc createWithdrawalInteraction*(db : DbConn, userRowId : int, target : int, gems : uint, depositType = NotCrypto ) : Result[UserWithdrawalEvent, QBetExceptions] =
   let gems = int(gems)
-  let targetValidate = getRowTyped[WithdrawalTargets](db, sql"select * from private.WithdrawalTargets where rowid = ? and userRowId = ?", target, userRowId)
+  let targetValidate = getRowTyped[WithdrawalTargets](db, sql"select * from private.WithdrawalTargets where rowid = ? and userRowId = ? and IsActive = true ", target, userRowId)
   if targetValidate.isNone():
     return err(TargetNotFound)
 
@@ -229,7 +225,7 @@ proc sendBTC*(db : DbConn, client : BTCClient, outputs : Table[string, float],  
   return ok txRowId.get()
 
 proc validateSingleWithdrawal*(clients : CryptoClients, db : DbConn, a : UserWithdrawalEvent) : Result[void, QBetExceptions] =
-  let withdrawalTargetValidate = getRowTyped[WithdrawalTargets](db, sql"select * from private.WithdrawalTargets where rowid = ? and userRowId = ?", a.withdrawalTarget, a.userRowId)
+  let withdrawalTargetValidate = getRowTyped[WithdrawalTargets](db, sql"select * from private.WithdrawalTargets where rowid = ? and userRowId = ? and IsActive = true", a.withdrawalTarget, a.userRowId)
   if withdrawalTargetValidate.isNone():
     return err(TargetNotFound)
   let withdrawalTarget = withdrawalTargetValidate.get()
