@@ -20,7 +20,7 @@ import tables
 
 randomize()
 
-let db = db_postgres.open("/run/postgresql", "new_user", "password", "qbettest")
+let db = db_postgres.open("/run/postgresql", "new_user", "password", "qbet")
 let client = initBTCClient("http://127.0.0.1:18443/", "user", "7wFULRLmjxXSH1kqUSB2NLR3MrsYCc8l0GWP_6nccug")
 let clients = CryptoClients(btc : client)
 
@@ -50,6 +50,7 @@ proc makeRandomAccount() : User =
   let displayname = createHexStr(displayNameArray)
   let email = createHexStr(emailArray) & "@test.com"
 
+  echo (password, username, email)
   passwords.add(password)
   return signUp(db, username, displayname, password, email).get()
 
@@ -67,9 +68,9 @@ proc doGenerateThread() {.gcsafe.} =
       discard generatetoaddress(client, 10, address)
       sleep 10
 
-genBisqPrice(db)
+#genBisqPrice(db)
 var bisqthread : Thread[void]
-createThread(bisqthread, doBisqPrice)
+#createThread(bisqthread, doBisqPrice)
 var generateThread : Thread[void]
 createThread(generateThread, doGenerateThread)
 
@@ -78,6 +79,8 @@ var userToWithdrawalGroup = newTable[int, int]()
 
 var addressesSingle : seq[string]
 var addressesGroup : seq[string]
+echo "start!"
+echo loadWallet(client, "user")
 suite "Database":
   test "Creating 100 Accounts":
     accounts = collect(for x in 0 .. numOfUsers: makeRandomAccount())
@@ -87,11 +90,12 @@ suite "Database":
       let decryptedPassword = decryptPassword(accounts[x], aesKey)
       check decryptedPassword  == passwords[x]
   test "Deposit Tests":
-    db.exec(sql"delete from private.UserDepositEvent")
+    db.exec(sql"delete from private.UserDepositEvent where Finished = false")
+
     for x in 0 .. accounts.high:
         let account = accounts[x]
         let deposit = createDepositInteraction(clients, db, BTC, account, uint64(gems))
-        let sent = send(client, {deposit.address : deposit.amount  }.toTable(), feeRate = some(1.0))
+        let sent = send(client, {deposit.address : deposit.amount+0.00001  }.toTable(), feeRate = some(1.0))
         check sent.errorCode == RpcNoError
     #We try for 100 seconds
     var i = 100
@@ -109,17 +113,14 @@ suite "Database":
     for account in accounts:
       let address = getnewaddress(client, account.userName, BECH32).resultObject.getStr()
       addressesSingle.add(address)
-      let withdrawlTarget = addCryptoWithdrawalTarget(db, account.userRowId, "BTC",  address)
+      let withdrawlTarget = addCryptoWithdrawalTarget(db, account.userRowId, "BTC",  address, "UnitTest1")
       check withdrawlTarget.isOk()
       userToWithdrawalSingle[account.userRowId] = withdrawlTarget.get()
 
   test "Individual Withdrawal Testing":
-    db.exec(sql"delete from private.outgoingtransaction")
-    db.exec(sql"delete from private.UserWithdrawalEvent cascade")
-
     var withdrawalEvents : seq[UserWithdrawalEvent]
     for (userId, target) in userToWithdrawalSingle.pairs:
-      let withdrawal = createWithdrawalInteraction(db, userId, target, uint(gems/2), Single)
+      let withdrawal = createWithdrawalInteraction(db, userId, target, uint(gems/3), Single)
       if withdrawal.isErr:
         echo withdrawal
       check isOk withdrawal
@@ -140,14 +141,14 @@ suite "Database":
     for account in accounts:
       let address = getnewaddress(client, account.userName, BECH32).resultObject.getStr()
       addressesGroup.add(address)
-      let withdrawlTarget = addCryptoWithdrawalTarget(db, account.userRowId, "BTC",  address)
+      let withdrawlTarget = addCryptoWithdrawalTarget(db, account.userRowId, "BTC",  address, "UnitTest2")
       check withdrawlTarget.isOk()
       userToWithdrawalGroup[account.userRowId] = withdrawlTarget.get()
 
   test "Group Withdrawal Testing":
     var withdrawalEvents : seq[UserWithdrawalEvent]
     for (userId, target) in userToWithdrawalGroup.pairs:
-      let withdrawal = createWithdrawalInteraction(db, userId, target, uint(gems/2), Group)
+      let withdrawal = createWithdrawalInteraction(db, userId, target, uint(gems/3), Group)
       if withdrawal.isErr:
         echo withdrawal
       check isOk withdrawal
@@ -156,6 +157,7 @@ suite "Database":
 
     echo judgeGroupWithdrawal(clients.btc, db)
     let amounts = collect(for x in addressesGroup: getreceivedbyaddress(client, x).resultObject.getFloat())
+    sleep 5
     for x in amounts:
       echo x
       check x > 0.0

@@ -58,6 +58,11 @@ proc assignFromString[T](a : string, b : var T) {.gcsafe.}  =
       b = parseBool(a)
   when b is float:
     b = parseFloat(a)
+  when b is seq:
+    let indices = a[1 .. ^2].split(",")
+    b = newSeq[typeof(indices[0])](indices.len)
+    for x in 0 .. indices.high:
+      assignFromString(indices[x], b[x])
   when b is Option:
     if a.high == -1:
       b = none[b.T]()

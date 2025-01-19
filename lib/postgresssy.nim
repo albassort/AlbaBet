@@ -60,7 +60,23 @@ type
     cryptoAddress*  : Option[string]
     name* : string
     IsActive* : bool
-
+  Match* = object
+    rowId : int
+    title : string
+    description : string
+    timeCreated : DateTime
+    timeToOpen : DateTime
+    isComplete : bool
+    options : seq[string]
+    numOfOptions : int
+    timeEnded : Option[DateTime]
+    ComissionPercentage : float
+  MatchMetaData* = object
+    percentageOfTotal : float
+    returnRate : float
+    totalOnBet : int
+    choiceIndex : int
+    accountsBetting : int
   DbExceptions* = enum
     UserNotFound,
     InsufficientFunds,
@@ -285,7 +301,7 @@ proc allocateBet*(db : DbConn, userId, matchId, choiceIndex : int, gems : uint) 
     else:
       return err UnkownError
 
-proc endMatch*(db : DbConn, matchId, winningChoice : int) : Result[void, void] =
+proc endMatch*(db : DbConn, matchId, winningChoice : int) : Result[int, void] =
   let matchData = db.getRow(sql"select * from bets.Match where rowId = ?", matchId)
   echo matchData
   if matchdata[5] == "t":
@@ -314,21 +330,21 @@ proc endMatch*(db : DbConn, matchId, winningChoice : int) : Result[void, void] =
   else:
     db.exec(sql"UPDATE bets.Match SET isComplete = true where rowId = ?;, matchId")
 
-  db.exec(sql"""
+  let matchResultRowId = parseInt db.getRow(sql"""
       insert into bets.MatchResult(
       MatchId, LargestBetter, TotalGemsBet, TotalBetters,
       AveragePerBetter, TotalGemsBetByCatagory)
-      Values(?, ?, ?, ?, ?, ?)
+      Values(?, ?, ?, ?, ?, ?) returning rowId
     """,
-    matchId, topBetter, total, len(portions), len(portions)/int(total), $totals)
+    matchId, topBetter, total, len(portions), int(total)/len(portions), $totals)[0]
   for (userId, winning, originalSum) in portions:
-    discard commitBalanceChange(db, int userId, winning, matchWinningRowId = matchId)
+    discard commitBalanceChange(db, int userId, winning, matchWinningRowId = matchResultRowId)
 
   db.exec(sql"insert into private.HouseProfits(Gems, Reason) Values (?,?)",
     skimFromTop, "Extra portions from MatchId=" & $matchId)
 
 
-  return ok()
+  return ok(matchResultRowId)
 
 proc insertPasswordAttempt*(db : DbConn, ip, username, password, saltiv, email : string, headers : Table[string, string]) : Option[int] =
   try:
@@ -345,3 +361,43 @@ proc logJWT*(db : DbConn,
 
 proc getUserByRowid*(db : DbConn, id : int) : Option[User] =
   return getRowTyped[User](db, getUserByUserId, id)
+
+proc getMatchData(db : DbConn, matchId : int, choiceIdToName : var TableRef[int, string]) : Table[string, MatchMetaData]=
+
+  let matchData = getRowTyped[Match](db, sql"select * from bets.match where rowId = ?", matchId).get()
+
+  let betData = fastRowsTyped[(int, int, int)](db, sql"select sum(gemsbet), choiceIndex, count(*)  from bets.pots where matchId = ? group by choiceIndex", matchId).toSeq().map(x=>x.get())
+  let totalGems = betData.map(x=>x[0]).foldl(a+b)
+  var indicesWithData : seq[int]
+
+  for (gemsBet, choiceIndex, totalPeople) in betData:
+    let returnRate = totalgems / gemsBet
+    let name = matchData.options[choiceIndex-1]
+    let percentage = (gemsBet / totalGems)*100
+    let matchMeta = MatchMetaData(
+      percentageOfTotal : percentage,
+      returnRate : returnRate,
+      totalOnBet : gemsBet,
+      choiceIndex : choiceIndex,
+      accountsBetting : totalPeople
+    )
+    indicesWithData.add(choiceIndex)
+    result[name] = matchMeta
+
+  for x in 1 .. matchData.numOfOptions:
+    if x notin indicesWithData:
+      let name = matchData.options[x-1]
+      result[name] = MatchMetaData()
+      result[name].choiceIndex = x
+
+  for (x,y) in result.pairs:
+    choiceIdToName[y.choiceIndex] = x
+
+proc estimateReturn*(db : DbConn, gems : uint, matchIndex, choiceIndex : uint) : int =
+  var indexToName = newTable[int, string]()
+  let metaData = getMatchData(db, int matchIndex, indexToName)
+  let nameIndex = indexToName[int choiceIndex]
+  let meta = metaData[nameIndex]
+  echo meta.returnRate
+  let boosted = float(gems)*meta.returnRate
+  return int(boosted)

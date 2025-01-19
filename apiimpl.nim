@@ -277,55 +277,54 @@ proc validateSingleWithdrawal*(clients : CryptoClients, db : DbConn, a : UserWit
   ok()
 
 proc judgeGroupWithdrawal*(client : BTCClient, db : DbConn)  : Result[void, QBetExceptions] {.gcsafe.} =
-  {.gcsafe.}:
-    let rows = db.getAllRows(sql"""
-      SELECT uwe.rowid,
-              wt.cryptoaddress,
-              uwe.totalgems,
-              uwe.priceusdatots,
-              wt.type
-          FROM   private.userwithdrawalevent AS uwe
-                  JOIN private.withdrawaltargets AS wt
-                  ON wt.rowid = uwe.withdrawaltarget
-          WHERE  iscomplete = false
-                  AND isactive = true
-                  AND groupingstratagy = 'group'
-                  AND wt.type = 'BTC'
-          LIMIT  20;
-        """).map(x=> (parseInt x[0], x[1], parseInt x[2], parseFloat x[3], x[4] ))
-    var outputs : Table[string, float]
+  let rows = db.getAllRows(sql"""
+    SELECT uwe.rowid,
+            wt.cryptoaddress,
+            uwe.totalgems,
+            uwe.priceusdatots,
+            wt.type
+        FROM   private.userwithdrawalevent AS uwe
+                JOIN private.withdrawaltargets AS wt
+                ON wt.rowid = uwe.withdrawaltarget
+        WHERE  iscomplete = false
+                AND uwe.isactive = true
+                AND groupingstratagy = 'group'
+                AND wt.type = 'BTC'
+        LIMIT  20;
+      """).map(x=> (parseInt x[0], x[1], parseInt x[2], parseFloat x[3], x[4] ))
+  var outputs : Table[string, float]
 
-    for row in rows:
-      let address = row[1]
-      let gems = row[2]
-      let btcValue = convertGemsToBTC(db, gems)
-      outputs[address] = btcValue
+  for row in rows:
+    let address = row[1]
+    let gems = row[2]
+    let btcValue = convertGemsToBTC(db, gems)
+    outputs[address] = btcValue
 
-    var feeResult = 0.0
-    let transId = sendBTC(db, client, outputs, uint 6, feeResult)
-    if transId.isErr():
-      if transId.error() == FailedToInsertTransaction:
-        for row in rows:
-          let rowid = row[0]
-          let stateChange = setWithdrawalState(db, rowid, true, true)
+  var feeResult = 0.0
+  let transId = sendBTC(db, client, outputs, uint 6, feeResult)
+  if transId.isErr():
+    if transId.error() == FailedToInsertTransaction:
+      for row in rows:
+        let rowid = row[0]
+        let stateChange = setWithdrawalState(db, rowid, true, true)
 
-      return err transId.error()
-    let transIdValid = transId.get()
-    let btcPrice = getLatestCoinPrice(db, "BTC")
-    for row in rows:
-      echo "OUTGOING"
-      let rowid = row[0]
-      let address = row[1]
-      let oldPrice = row[3]
+    return err transId.error()
+  let transIdValid = transId.get()
+  let btcPrice = getLatestCoinPrice(db, "BTC")
+  for row in rows:
+    echo "OUTGOING"
+    let rowid = row[0]
+    let address = row[1]
+    let oldPrice = row[3]
 
-      let withdrawAmount = outputs[address]
-      let stateChange = setWithdrawalState(db, rowid, true, true)
-      let trans = insertOutputTransactionCrypto(db, rowid, transIdValid, "BTC", btcPrice, withdrawAmount, withdrawAmount*oldPrice, feeResult)
-      if trans.isErr():
-        echo "ERROR!!!"
-        return err FailedToInsertOutgoing
+    let withdrawAmount = outputs[address]
+    let stateChange = setWithdrawalState(db, rowid, true, true)
+    let trans = insertOutputTransactionCrypto(db, rowid, transIdValid, "BTC", btcPrice, withdrawAmount, withdrawAmount*oldPrice, feeResult)
+    if trans.isErr():
+      echo "ERROR!!!"
+      return err FailedToInsertOutgoing
 
-    return ok()
+  return ok()
 
 proc signJsonObject*(jwtObject : JsonNode, jwtKey : string = getJWSKey()) : string =
   var token = toJWT(%*{
