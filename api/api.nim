@@ -23,6 +23,9 @@ import pretty
 import os
 import sets
 import brotli
+import uuid4
+import std/nativesockets
+
 type
   ApiData = object
     db : DbConn
@@ -107,21 +110,25 @@ type
 
     indexToGems : Table[uint, uint]
   KeepAlivePacketType = enum
-    NewConnection, SendMessageToPath, SendMessageToUser, SendMessageToAll
+    NewConnection, SendMessageToPath, SendMessageToUser, SendMessageToAll, SendMessageToToken
   KeepAlivePacket = object
     message : string
-    case pakcetType: KeepAlivePacketType
+    case packetType: KeepAlivePacketType
       of NewConnection:
-        request : Request
+        request : ptr Request
       of SendMessageToPath:
         path : string
       of SendMessageToUser:
         userRowId : int
       of SendMessageToAll:
         loggedIn : bool
+      of SendMessageToToken:
+        token : string
   CompressionOptions = enum
     None, ZSTD, BR
 
+var keepAliveChannel = createShared(Channel[KeepAlivePacket], sizeOf(KeepAlivePacket))
+keepAliveChannel[].open()
 proc procNameAux*(name:cstring): string =
   let temp=($name).rsplit('_', 2)
     #CHECKME: IMPROVE; the magic '4' chosen to be enough for most cases
@@ -520,6 +527,13 @@ proc getUserData(a : Request, b : ApiData) =
   echo response[]
 
   print toJson response
+
+  var message = KeepAlivePacket(packetType : SendMessageToUser)
+  message.packetType = SendMessageToUser
+  message.userRowId = verifiedUser.userRowId
+  message.message = "Someone just requested your data!"
+  keepAliveChannel[].send(message)
+
   respondJson(a,b, true, response[])
 
 proc makeBet(a : Request, b : ApiData) =
@@ -573,6 +587,95 @@ proc makeBet(a : Request, b : ApiData) =
 
 
 
+#[
+let test = (%*{
+  "name" : "LOLE",
+  "withdrawalMethod": "BTC",
+  "address" : "123"
+}).to(NewWithdrawalTarget)
+]#
+proc initOrIncl[A,B](key : A, a : B, b : var TableRef[A, HashSet[B]]) =
+  if b.hasKey(key):
+    b[key].incl(a)
+  else:
+    b[key] = toHashSet[B](@[a])
+
+proc manageTable[A,B](value : B, b : var TableRef[A, HashSet[B]]) =
+  for (key,val) in b.pairs:
+    if value in val:
+      b[key].excl(value)
+      if b[key].len == 0:
+        b.del(key)
+
+proc removeUUIDFromCache(
+      uuid : Uuid,
+      paths: var TableRef[string, HashSet[Uuid]],
+      userIds : var TableRef[int, HashSet[Uuid]],
+      tokens : var TableRef[string, HashSet[Uuid]]
+) =
+  manageTable(uuid, paths)
+  manageTable(uuid, userIds)
+  manageTable(uuid, tokens)
+
+proc purgeClosedUUIDs(
+  requests : var TableRef[Uuid, Request],
+  paths: var TableRef[string, HashSet[Uuid]],
+  userIds : var TableRef[int, HashSet[Uuid]],
+  tokens : var TableRef[string, HashSet[Uuid]]) : int =
+  var deadUuids : seq[Uuid]
+  for (key, val) in requests.pairs:
+    if val.socket.getFd() == osInvalidSocket:
+      deadUuids.add(key)
+    else:
+      result+=1
+  for uuid in deadUuids:
+    removeUUIDFromCache(uuid, paths, userIds, tokens)
+
+proc manageKeepAliveConnections(a : ptr Channel[KeepAlivePacket])  {.gcsafe, thread.}=
+  var sleepInterval = 5
+  var numOfConnections = 0
+  var openConnections = newTable[Uuid, Request]()
+  var tokenToRequest = newTable[string, HashSet[Uuid]]()
+  var userIdToRequest = newTable[int, HashSet[Uuid]]()
+  var endPointToRequest = newTable[string, HashSet[Uuid]]()
+  let b = init()
+  while true:
+    let request = a[].tryRecv()
+    if not request.dataAvailable:
+      sleep sleepInterval
+      continue
+    let msg = request.msg
+
+    numOfConnections = purgeClosedUUIDs(openConnections, tokenToRequest, userIdToRequest, endPointToRequest)
+
+    case msg.packetType
+      of NewConnection:
+        # We need to move the FD between threads for capacity reasons.
+        # We send it as a shared bloc, then free it.
+        let req = deepCopy(msg.request[])
+        freeShared(msg.request)
+        req.sendEventSourceMessage("world!")
+        let path = processPath(req.path.path)
+        let user = checkBarrer(req,b)
+        var newUuid = uuid4()
+        openConnections[newUUid] = req
+        initOrIncl(path, newUuid, endPointToRequest)
+        if user.isSome():
+          let token = req.headers["Authorization"].split("Bearer ")[1]
+          let userRowId = user.get().userRowId
+          initOrIncl(userRowId, newUuid, userIdToRequest)
+          initOrIncl(token, newUuid, tokenToRequest)
+      of SendMessageToUser:
+        if msg.userRowId in userIdToRequest:
+          let connectedClients = userIdToRequest[msg.userRowId]
+          for connection in connectedClients:
+            sendEventSourceMessage(openConnections[connection], msg.message)
+      else:
+        discard
+
+var t : Thread[ptr Channel[KeepAlivePacket]]
+createThread(t,manageKeepAliveConnections, keepAliveChannel)
+
 var paths : Table[string, proc(a: Request, b: ApiData){.gcsafe.}]
 paths["/"] = doThing
 paths["login"] = login
@@ -584,19 +687,10 @@ paths["withdrawal"] = createWithdrawalEvent
 paths["userinfo"] = getUserData
 paths["bet"] = makeBet
 
-#[
-let test = (%*{
-  "name" : "LOLE",
-  "withdrawalMethod": "BTC",
-  "address" : "123"
-}).to(NewWithdrawalTarget)
-]#
+var eventSourcePaths : HashSet[string]
+eventSourcePaths.incl("events")
 
-proc manageKeepAliveConnections(a : ptr Channel[KeepAlivePacket]) =
-  var numOfConnections = 0
-
-  while true:
-    let request = a[].tryRecv()
+let eventSourceHeaders = newTable {"Content-Type": "text/event-stream", "Connection" : "Keep-Alive"}
 
 let handler = initHandler[ApiData](init, paths, 12, onUncaughtException)
 let socket = newSocket()
@@ -612,6 +706,29 @@ while true:
   else:
     let req = request.get()
     if req.verb == HttpOptions:
-      req.respond(200, "", respondPreflight())
+      req.respond(200, "", respondpreflight())
       continue
-    dispatch(req, handler)
+    let path = processPath(req.path.path)
+    if path in eventSourcePaths:
+      if "Accept" notin req.headers or "Connection" notin req.headers:
+        #Wrong content
+        echo "2"
+        req.respond(406, "")
+        continue
+      let accept = req.headers["Accept"]
+      let connection = req.headers["Connection"]
+      if accept != "text/event-stream" or connection != "keep-alive":
+        echo "1"
+        req.respond(406, "")
+        continue
+      var message = new KeepAlivePacket
+
+      req.respond(200, "body: hello", eventSourceHeaders, false)
+
+      message[].packetType = NewConnection
+      var requestShared = createShared(Request, sizeof(Request))
+      requestShared[] = req
+      message[].request = requestShared
+      keepAliveChannel[].send(message[])
+    else:
+      dispatch(req, handler)
