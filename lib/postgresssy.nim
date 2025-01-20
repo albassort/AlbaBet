@@ -22,9 +22,11 @@ type
     saltIv* : string
     accountCreationTime* : DateTime
     email* : string
-    IdVerified* : bool
-    IsActive* : bool
-    IsAdminProtected* : bool
+    idVerified* : bool
+    isActive* : bool
+    isAdminProtected* : bool
+    pgpPubKey* : Option[string]
+    SpecialRoles* : seq[string]
   UserDepositEvent* = object
     rowId* : int
     userRowId* : int
@@ -105,6 +107,18 @@ const UsernameInsert = sql"""insert into private.Users(
                 Email,
                 IdVerified)
     values(?, ?, decode(?, 'hex'), decode(?, 'hex'), ?, false) returning *
+  """
+
+const adminInsert* = sql"""insert into private.Users(
+                DisplayName,
+                UserName,
+                Password,
+                SaltIv,
+                Email,
+                IdVerified,
+                IsAdminProtected,
+                PGPPubKey)
+    values(?, ?, decode(?, 'hex'), decode(?, 'hex'), ?, false, true, ?) returning *
   """
 
 const passordAttemptInsert = sql"""insert into private.FailedLoginAttempt(

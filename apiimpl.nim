@@ -83,7 +83,7 @@ proc getJWSKey*() : string =
 const displayNameSearch = sql"select * from private.Users where DisplayName = ?"
 const userNameSearch = sql"select * from private.Users where UserName = ?"
 
-proc signUp*(db : DbConn, userName, displayName, password, email : string) : Result[User, QBetExceptions] =
+proc signUp*(db : DbConn, userName, displayName, password, email : string, isAdmin = false, pgpKey = "") : Result[User, QBetExceptions] =
   if 3 >= displayName.len  or displayName.len >= 26:
     echo (displayName, displayName.len)
     return err DisplayWrongSize
@@ -107,11 +107,17 @@ proc signUp*(db : DbConn, userName, displayName, password, email : string) : Res
     return err DisplayNameTaken
 
   let encrypted = encryptPassword(password, getAesKey())
-  let newUser = insertNewUser(db, userName, displayName, encrypted.passwordCipher, encrypted.ivCipher, email)
-  if newUser.isErr():
-    return err FailedToInsertUser
+  if isAdmin:
+    let newUser = getRowTyped[User](db, adminInsert, displayName, userName,  encrypted.passwordCipher.toHex(), encrypted.ivCipher .toHex(), email, pgpKey)
+    if newUser.isNone():
+      return err FailedToInsertUser
+    Result[User, QBetExceptions].ok(newUser.get())
+  else:
+    let newUser = insertNewUser(db, userName, displayName, encrypted.passwordCipher, encrypted.ivCipher, email)
+    if newUser.isErr():
+      return err FailedToInsertUser
 
-  Result[User, QBetExceptions].ok(newUser.get())
+    Result[User, QBetExceptions].ok(newUser.get())
 
 proc createDepositInteraction*(clients : CryptoClients, db : DbConn, withdrawalMethod : WithdrawalMethod, user: User, gems : uint64) : Deposit =
   case withdrawalMethod:

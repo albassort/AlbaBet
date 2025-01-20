@@ -25,6 +25,8 @@ import sets
 import brotli
 import uuid4
 import std/nativesockets
+import nimPGP
+import nimcrypto
 
 type
   ApiData = object
@@ -78,6 +80,7 @@ type
     password : string
     username : string
     email : string
+    adminAuthCode : Option[string]
   UserWithdrawalEventResponse = object
     time : Unix
     isComplete : bool
@@ -92,7 +95,7 @@ type
     username : string
     accountCreationTime* : Unix
     email : string
-    IdVerified : bool
+    idVerified : bool
     gems*: uint64
   AllocateBetRequest = object
     amount : uint
@@ -143,6 +146,11 @@ template procName*: string =
   var name2: cstring
   {.emit: "`name2` = __func__;".}
   procNameAux(name2)
+
+
+proc createHexStr(a : openArray[byte]) : string =
+  for x in 0 .. a.high:
+    result.add toHex(a[x])
 
 template ApiJsonRequest[T](a : Request, b : ApiData, body : var T, verifiedUser : var User) =
   body =
@@ -302,6 +310,21 @@ proc respondPreflight() : TableRef[string, string] =
       "Access-Control-Allow-Headers": "Authorization, Content-Type"
 
   })
+#API ENDPOINTS START HERE
+
+proc generateAdminLoginCode(a : Request, b : ApiData) =
+  var code: array[32, byte]
+  discard randomBytes(code)
+
+
+  let hexStr = createHexStr(code)
+  echo hexStr.len
+  b.db.exec(sql"INSERT INTO private.AdminLoginCode(Code) VALUES(?)", hexStr)
+  var response : GenericResponse[string]
+  response.code = hexStr
+
+  respondJson(a,b, true, response)
+  return
 
 proc login(a : Request, b : ApiData) =
   let body =
@@ -311,8 +334,49 @@ proc login(a : Request, b : ApiData) =
       a.respond(400, "Missing/Incorrect paramaters!")
       return
 
-  let isValid = validateLogin(b.db, body.username, body.email, body.password)
-  if isValid.isErr():
+  var successful = false
+  var user : User
+  var codeRowId = 0
+  block validateLogin:
+
+    let isValid = validateLogin(b.db, body.username, body.email, body.password)
+    if isValid.isOk():
+      user = isValid.get()
+
+    if isValid.isErr():
+      successful = false
+      break validateLogin
+
+    if not user.isAdminProtected:
+      successful = true
+      break validateLogin
+
+    if isValid.get().isAdminProtected and body.adminAuthCode.isNone():
+      successful = false
+      break validateLogin
+
+    # we logged in right, and we are admin protected and we have an authcode
+    echo body
+    let signedAuth = body.adminAuthCode.get()
+    let codes = b.db.getAllRows(sql" SELECT rowid, code  FROM private.AdminLoginCode  WHERE IsUsed = false AND (TimeIssued + (ExpireTimeSeconds * INTERVAL '1 second')) > UTC()")
+    echo "2"
+    for code in codes:
+      echo code
+      echo user.pgpPubKey.get()
+      let verify =
+        try:
+          verifySignature(PublicKey(user.pgpPubKey.get()), signedAuth)
+        except Exception as e:
+          echo e[]
+          continue
+      if verify.isValid and verify.body == code[1]:
+        successful = true
+        echo "UPDATING"
+        b.db.exec(sql"update private.AdminLoginCode set IsUsed = true where Code = ?", code[1])
+        codeRowId = parseInt code[0]
+        break
+
+  if not successful:
     let encryptedPassword = encryptPassword(body.password, getAesKey())
     let attempt = insertPasswordAttempt(b.db, a.address, body.username, encryptedPassword.passwordCipher, encryptedPassword.ivCipher, body.email, a.headers)
     if attempt.isNone:
@@ -324,7 +388,7 @@ proc login(a : Request, b : ApiData) =
   let expireLength = parseInt b.db.getRow(sql"select * from meta.Login")[0]
   let durationValid = initDuration(seconds = expireLength)
   let endTime = time+durationValid
-  let user = isValid.get()
+
 
   let jwtObject = %* {
     "displayName" : user.displayName,
@@ -338,16 +402,21 @@ proc login(a : Request, b : ApiData) =
   let token = signJsonObject(jwtObject)
 
   discard logJWT(b.db, user.userRowId, token, time, endTime, expireLength, jwtObject)
-  let response = makeResponse(true, {
+  let response = {
       "token" : token
-  })
+  }
+
+  if user.isAdminProtected:
+
+    b.db.exec(sql"insert into private.UserLoginEvent(UserRowId, IpAddress, RequestHeader, LoginTokenRowId) Values(?,?,?, ?) ",
+      user.userRowId, a.address, toJson(a.headers), codeRowId
+    )
+  else:
+    b.db.exec(sql"insert into private.UserLoginEvent(UserRowId, IpAddress, RequestHeader) Values(?,?,?) ",
+      user.userRowId, a.address, toJson(a.headers)
+    )
 
   respondJson(a,b, true, response)
-
-  b.db.exec(sql"insert into private.UserLoginEvent(UserRowId, IpAddress, RequestHeader) Values(?,?,?) ",
-    user.userRowId, a.address, toJson(a.headers)
-  )
-
 
 proc register(a : Request, b : ApiData) =
   let body =
@@ -482,7 +551,6 @@ proc createWithdrawalEvent(a : Request, b : ApiData) =
   if body.name.len > 64 or 3 > body.name.len:
     a.respond(400, "Invalid name length!")
 
-  #TODO: ADD IS ACTIVE COLUMN FOR WITHDRAWALTARGETS
   let target = b.db.getRow(sql"""select rowId from private.WithdrawalTargets where userRowId = ? and Name = ? and IsActive = true""",
     verifiedUser.userRowid, body.name
   )[0]
@@ -522,7 +590,7 @@ proc getUserData(a : Request, b : ApiData) =
   response[].username = verifiedUser.username
   response[].accountCreationTime = toUnix verifiedUser.accountCreationTime
   response[].email = verifiedUser.email
-  response[].IdVerified = verifiedUser.IdVerified
+  response[].idVerified = verifiedUser.idVerified
   response[].gems = gems
   echo response[]
 
@@ -686,10 +754,18 @@ paths["depositevents"] = getDepositEvents
 paths["withdrawal"] = createWithdrawalEvent
 paths["userinfo"] = getUserData
 paths["bet"] = makeBet
+paths["getadmincode"] = generateAdminLoginCode
+#
+# let signingKey = newSubkey({ForSigning})
+# let transportKey = newSubkey({ForTransport, ForStorageEncryption})
+# let certUnencrypted = newCert(@[signingKey, transportKey])
+# echo certUnencrypted
+# var signedMessage = signMessage(certUnencrypted.private, "hello")
+# echo signedMessage
+# echo verifySignature(certUnencrypted.public, signedMessage)
 
 var eventSourcePaths : HashSet[string]
 eventSourcePaths.incl("events")
-
 let eventSourceHeaders = newTable {"Content-Type": "text/event-stream", "Connection" : "Keep-Alive"}
 
 let handler = initHandler[ApiData](init, paths, 12, onUncaughtException)

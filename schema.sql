@@ -51,18 +51,28 @@ create table private.Users (
     Email VARCHAR(64) not null,
     IdVerified bool not null,
     IsActive bool not null default true,
-    --todo: implement something to protect admin accounts
-    --pgp protection, probably.
-    IsAdminProtected bool not null default false
+    IsAdminProtected bool not null default false,
+    PGPPubKey text,
+    SpecialRoles varchar(8)[] not null default '{}',
+    constraint MandatePgP check ((isadminprotected = false and pgppubkey is null)  or (isadminprotected = true and pgppubkey is not null))
 );
 
+create table private.AdminLoginCode(
+     RowId serial primary key,
+     Code varchar(64) not null,
+     TimeIssued timestamp not null default UTC(),
+     --10 minutes
+     ExpireTimeSeconds decimal not null default 600,
+     IsUsed bool default false not null
+);
 
 create table private.UserLoginEvent (
     RowId SERIAL PRIMARY KEY,
     UserRowId Integer references private.Users (RowId) not null,
     LoginTime timestamp not null default UTC(),
     IpAddress inet not null,
-    RequestHeader Json not null
+    RequestHeader Json not null,
+    LoginTokenRowId integer references private.AdminLoginCode (RowId)
 );
 
 create table private.UserDepositEvent (
@@ -91,7 +101,7 @@ create table private.WithdrawalTargets (
     CryptoAddress varchar(256),
     Name varchar(64) not null,
     IsActive bool default true,
-    CONSTRAINT DuplicateAddressPrevention UNIQUE (CryptoAddress, UserRowId),
+    constraint duplicateaddressprevention unique (cryptoaddress, userrowid),
     CONSTRAINT DuplicateNamePrevention UNIQUE (Name, UserRowId)
 );
 
