@@ -132,6 +132,15 @@ type
 
 var keepAliveChannel = createShared(Channel[KeepAlivePacket], sizeOf(KeepAlivePacket))
 keepAliveChannel[].open()
+
+
+proc respondPreflight() : TableRef[string, string] =
+  result = newTable({
+      "Access-Control-Allow-Origin" : "*",
+      "Access-Control-Allow-Methods": "POST, GET",
+      "Access-Control-Allow-Headers": "Authorization, Content-Type"
+  })
+
 proc procNameAux*(name:cstring): string =
   let temp=($name).rsplit('_', 2)
     #CHECKME: IMPROVE; the magic '4' chosen to be enough for most cases
@@ -283,7 +292,7 @@ proc checkBarrer(a : Request, b : ApiData) : Option[User] =
 
   let row = b.db.getRow(sql"select UserRowId from private.TokenIssued where token = ? and UTC() between TimeIssued and TimeExpires and IsRevoked = false", jwtToken)
   if row[0] == "":
-    a.respond(400, "Invalid Bearer")
+    a.respond(418, "Invalid Bearer", respondPreflight())
     return none[User]()
   let user = getUserByRowid(b.db, parseInt row[0])
 
@@ -303,13 +312,6 @@ proc validateParams(a : JsonNode, b : varargs[string])  : bool =
 
 
 
-proc respondPreflight() : TableRef[string, string] =
-  result = newTable({
-      "Access-Control-Allow-Origin" : "*",
-      "Access-Control-Allow-Methods": "POST, GET",
-      "Access-Control-Allow-Headers": "Authorization, Content-Type"
-
-  })
 #API ENDPOINTS START HERE
 
 proc generateAdminLoginCode(a : Request, b : ApiData) =
@@ -331,7 +333,7 @@ proc login(a : Request, b : ApiData) =
     try:
       (parseJson a.body).to(LoginRequest)
     except CatchableError as e:
-      a.respond(400, "Missing/Incorrect paramaters!")
+      a.respond(400, "Missing/Incorrect paramaters!", respondPreflight())
       return
 
   var successful = false
@@ -381,11 +383,20 @@ proc login(a : Request, b : ApiData) =
     let attempt = insertPasswordAttempt(b.db, a.address, body.username, encryptedPassword.passwordCipher, encryptedPassword.ivCipher, body.email, a.headers)
     if attempt.isNone:
       echo "!"
-    a.respond(401, "")
+    a.respond(401, "", respondPreflight())
     return
 
   let time = now().utc
-  let expireLength = parseInt b.db.getRow(sql"select * from meta.Login")[0]
+  #
+
+  let loginTimes =  b.db.getRow(sql"select * from meta.Login")
+
+  let expireLength =
+    if user.isAdminProtected:
+      parseInt loginTimes[1]
+    else:
+      parseInt loginTimes[0]
+
   let durationValid = initDuration(seconds = expireLength)
   let endTime = time+durationValid
 
@@ -402,19 +413,14 @@ proc login(a : Request, b : ApiData) =
   let token = signJsonObject(jwtObject)
 
   discard logJWT(b.db, user.userRowId, token, time, endTime, expireLength, jwtObject)
+
   let response = {
       "token" : token
   }
 
-  if user.isAdminProtected:
-
-    b.db.exec(sql"insert into private.UserLoginEvent(UserRowId, IpAddress, RequestHeader, LoginTokenRowId) Values(?,?,?, ?) ",
-      user.userRowId, a.address, toJson(a.headers), codeRowId
-    )
-  else:
-    b.db.exec(sql"insert into private.UserLoginEvent(UserRowId, IpAddress, RequestHeader) Values(?,?,?) ",
-      user.userRowId, a.address, toJson(a.headers)
-    )
+  b.db.exec(sql"insert into private.UserLoginEvent(UserRowId, IpAddress, RequestHeader, LoginTokenRowId) Values(?,?,?, ?) ",
+    user.userRowId, a.address, toJson(a.headers), codeRowId
+  )
 
   respondJson(a,b, true, response)
 
@@ -458,18 +464,18 @@ proc createWithdrawalTarget(a : Request, b : ApiData) =
         #do debug thing
       let valid = addressValidate.resultObject["isvalid"].getBool()
       if not valid:
-        a.respond(400, "Invalid BTC Address 4!")
+        a.respond(400, "Invalid BTC Address 4!", respondPreflight())
         return
 
       let name = b.db.getRow(sql"select * from private.WithdrawalTargets where userRowId = ? and (name = ? or CryptoAddress = ?) and IsActive = true limit 1", verifiedUser.userRowId, body.name, body.address)
       print name
       if name[0].len != 0:
-        a.respond(400, "Name/Address already taken by other target!")
+        a.respond(400, "Name/Address already taken by other target!", respondPreflight())
         return
 
       let newWithdrawalTarget = addCryptoWithdrawalTarget(b.db, verifiedUser.userRowId, $(body.withdrawalMethod), body.address, body.name)
 
-      a.respond(200, "")
+      a.respond(200, "", respondPreflight())
       return
 
 
@@ -480,7 +486,7 @@ proc createDepositEvent(a : Request, b : ApiData) =
   ApiJsonRequest[DepositRequest](a, b, body, verifiedUser)
 
   if 200 > body.amount:
-    a.respond(400, "Deposit amount must be at least 200 gems!")
+    a.respond(400, "Deposit amount must be at least 200 gems!",  respondPreflight())
     return
   let deposit = createDepositInteraction(b.cryptoClients, b.db, body.depositMethod, verifiedUser, body.amount)
   let responseObject = new DepositResponse
@@ -549,18 +555,18 @@ proc createWithdrawalEvent(a : Request, b : ApiData) =
     return
 
   if body.name.len > 64 or 3 > body.name.len:
-    a.respond(400, "Invalid name length!")
+    a.respond(400, "Invalid name length!",  respondPreflight())
 
   let target = b.db.getRow(sql"""select rowId from private.WithdrawalTargets where userRowId = ? and Name = ? and IsActive = true""",
     verifiedUser.userRowid, body.name
   )[0]
 
   if target.len == 0:
-    a.respond(400, "No withdrawal target found!")
+    a.respond(400, "No withdrawal target found!",  respondPreflight())
     return
   let request = createWithdrawalInteraction(b.db, verifiedUser.userRowId, parseInt target, body.amount, body.stratagy )
   if request.isErr():
-    a.respond(400, $request.error())
+    a.respond(400, $request.error(),  respondPreflight())
     return
 
   let validRequest = request.get()

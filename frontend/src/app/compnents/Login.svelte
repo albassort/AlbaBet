@@ -1,0 +1,69 @@
+<script>
+  let loginRequest = { username: '', password: '', email: '' };
+  import InputText from './constituant/InputText.svelte';
+  import { cacheData } from '@app/lib/store';
+  import { callAPIPost, callAPIGet } from '../lib/consts';
+  import { user } from '@app/lib/store';
+  import A from './constituant/A.svelte';
+  export let popup;
+  async function doLogin() {
+    console.log(loginRequest);
+    let result = await callAPIPost('login', loginRequest, popup);
+    if (result == null) {
+      return;
+    }
+
+    let token = result.body.token;
+    let newCache = {};
+    newCache.set = true;
+    newCache.token = token;
+
+    cacheData.set(newCache);
+    console.log('SET!!!!!!!!!!');
+    let userInfo = await callAPIGet('userinfo', popup, token);
+    if (userInfo == null) {
+      return;
+    }
+
+    newCache.userInfo = userInfo.body;
+    cacheData.set(newCache);
+    user.set({ set: true, userInfo: userInfo.body });
+  }
+</script>
+
+<div id="fields">
+  <h3>Hey! Welcome Back! Login:</h3>
+  <InputText bind:text={loginRequest.username} placeholder="Username" />
+  <InputText bind:text={loginRequest.email} placeholder="Email" />
+  <InputText bind:text={loginRequest.password} type="password" placeholder="Password" />
+  <small id="need-help"><A href="/TOS">Need Help?</A></small>
+  <div id="spacer" />
+  <div id="button-wrapper">
+    <button on:click={doLogin}>Login!</button>
+  </div>
+</div>
+
+<style>
+  #fields {
+    margin-top: 30px;
+    gap: 3px;
+    display: flex;
+    flex-direction: column;
+  }
+  #spacer {
+    margin-bottom: 30px;
+  }
+  #button-wrapper {
+    align-items: right;
+  }
+  button {
+    width: 30%;
+    float: right;
+  }
+  #need-help {
+    text-decoration: underline;
+  }
+  a {
+    color: black;
+  }
+</style>

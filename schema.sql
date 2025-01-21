@@ -143,6 +143,8 @@ create table meta.ConfigTable (
 create table meta.Login (
     -- 604800 seconds = 2 weeks
     ValidLengthSeconds decimal not null default 604800
+    -- 10 minutes
+    ValidLengthSecondsAdmin decimal not null default 600
 );
 
 insert into meta.ConfigTable DEFAULT VALUES;
@@ -321,6 +323,23 @@ SELECT
 FROM
     private.users as ud;
 
+create table private.IdVerificationPictures(
+    RowId serial primary key,
+    UserRowId Integer references private.Users (RowId) not null,
+    Time timestamp default UTC(),
+    PhotoType varchar(12),
+    FirstPhoto BYTEA not null,
+    SecondPhoto BYTEA not null,
+    ThirdPhoto BYTEA,
+    IsPending bool default true,
+);
+
+create table private.IdVerificationJudgements(
+    RowId serial primary key,
+    UserRowId Integer references private.Users (RowId) not null,
+    Time timestamp default UTC(),
+    IsValid bool not null
+);
 
 CREATE OR REPLACE FUNCTION AllocateBet
 (TargetUserRowId int, MatchRowId int, TargetChoiceIndex int, GemsChange decimal)

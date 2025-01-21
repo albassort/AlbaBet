@@ -9,6 +9,7 @@
   <label class={text.length != 0 ? 'label-shown' : ''} for={placeholder}>{placeholder}</label>
   {#if disabled}
     <input
+      {...$$restProps}
       class="disabled"
       disabled
       on:input={see}
@@ -18,7 +19,7 @@
       {placeholder}
     />
   {:else}
-    <input on:input={see} bind:value={text} type="text" name={placeholder} {placeholder} />
+    <input {...$$restProps} on:input={see} bind:value={text} name={placeholder} {placeholder} />
   {/if}
 </div>
 
