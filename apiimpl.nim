@@ -137,22 +137,22 @@ proc validateDeposits*(client : BTCClient, db : DbConn, a : UserDepositEvent) : 
   let hours = initDuration(hours = 2)
   echo(currentTime, a.timeStarted+hours)
   if currentTime > a.timeStarted+hours:
-    discard judgeDeposit(db, true, false, a.rowid)
+    discard judgeDeposit(db, true, true, a.rowid)
     return err(DepositTimeOut)
 
-  var addressFound : BTCResponse
-  {.gcsafe.}:
-    addressFound = getreceivedbyaddress(client, a.recievingAddress)
-  echo addressFound
-  if addressFound.errorCode != RpcNoError:
-    return err(BTCAddressNotFound)
+
+  let addressFound = getreceivedbyaddress(client, a.receivingAddress)
+  #???? Too much paranoia. Maybe>>
+  # echo addressFound
+  # if addressFound.errorCode != RpcNoError:
+    # return err(BTCAddressNotFound)
   let amountDeposited = addressFound.resultObject.getFloat()
 
   if a.depositAmount > amountDeposited:
     echo (a.depositAmount, amountDeposited)
     return err NotFundedEnough
 
-  let depositJudge = judgeDeposit(db, true, true, a.rowid)
+  let depositJudge = judgeDeposit(db, true, false, a.rowid)
   if depositJudge.isErr():
     return err FailedToChangeRow
 

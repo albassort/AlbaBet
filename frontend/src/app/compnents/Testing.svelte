@@ -1,5 +1,5 @@
 <script>
-  import InputTextCriteria from './constituant/InputTextCriteria.svelte';
+  import InputTextCriteria from './constituent/InputTextCriteria.svelte';
   export let popup;
   let criteria = {
     valid: false,

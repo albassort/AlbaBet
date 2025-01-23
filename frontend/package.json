@@ -81,6 +81,7 @@
     "@melt-ui/svelte": "^0.86.2",
     "@oneidentity/zstd-js": "^1.0.3",
     "@rifandani/nxact-yutiriti": "^1.2.2",
+    "@svelte-plugins/tooltips": "^3.0.1",
     "@tanstack/svelte-query": " ^5.17.8",
     "axios": " ^1.6.5",
     "bits-ui": "^0.22.0",

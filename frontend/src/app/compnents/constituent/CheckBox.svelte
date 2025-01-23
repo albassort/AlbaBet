@@ -29,6 +29,7 @@
     padding-left: 0.2em;
     transition: border, 50ms;
     text-overflow: ellipsis;
+    height: 30px;
   }
   .checkbox-container.selected {
     border: 1px solid red;
@@ -42,7 +43,7 @@
     text-align: left;
   }
   label {
-    font-size: 65%;
+    font-size: 100%;
   }
   input {
     all: initial;

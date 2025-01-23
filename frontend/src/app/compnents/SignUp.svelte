@@ -1,11 +1,11 @@
 <script>
   //TODO: STYLE SHEET WORKS UP TO 220%. MAKE 300% COMPLIANT
 
-  import InputText from './constituant/InputText.svelte';
-  import InputNumber from './constituant/InputNumber.svelte';
-  import CheckBox from './constituant/CheckBox.svelte';
+  import InputText from './constituent/InputText.svelte';
+  import InputNumber from './constituent/InputNumber.svelte';
+  import CheckBox from './constituent/CheckBox.svelte';
   import BTC from '@assets/btc.png';
-  import InputTextCriteria from './constituant/InputTextCriteria.svelte';
+  import InputTextCriteria from './constituent/InputTextCriteria.svelte';
   import { onMount } from 'svelte';
   import { fly, fade, scale } from 'svelte/transition';
   import zipcodes from 'zipcodes';

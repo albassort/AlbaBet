@@ -1,14 +1,18 @@
 <script>
-  import InputText from './constituant/InputText.svelte';
-  import InputNumber from './constituant/InputNumber.svelte';
-  import CheckBox from './constituant/CheckBox.svelte';
-  import BTC from '@assets/btc.png';
+  import InputNumber from './constituent/InputNumber.svelte';
+  import CheckBox from './constituent/CheckBox.svelte';
+  import InputTextCriteria from './constituent/InputTextCriteria.svelte';
+  import { user } from '@app/lib/store';
 
-  import InputTextCriteria from './constituant/InputTextCriteria.svelte';
+  let gemInput = 0;
+  let numOfGems = 10000;
+  let group = false;
+  let individual = false;
+  let confirmed = false;
+  import { fly, scale, fade } from 'svelte/transition';
+  import { onMount } from 'svelte';
+  import { changePage } from '@app/lib/consts';
 
-  import { fly, fade, scale } from 'svelte/transition';
-
-  import { Label } from 'flowbite-svelte';
   let addObject = {
     type: 'add',
   };
@@ -17,12 +21,6 @@
   function show() {
     console.log('test');
   }
-  let numOfGems = 2000;
-  let gemInput = 0;
-
-  let group = false;
-  let individual = false;
-  let confirmed = false;
 
   let lastSelected = [group, individual];
   function manageChecked(groupChange, individualChange) {
@@ -75,32 +73,40 @@
     ],
   };
 
-  let withdrawalTargets = [
-    {
-      name: 'My Wallet',
-      type: 'BTC',
-      withdrwaltype: 'crypto',
-    },
-
-    { name: 'Create New Wallet', withdrwaltype: 'new', type: 'new' },
-  ];
-
   let configOptions = {
     withdrawalTargetInt: null,
     withdrawalTargetObj: {},
     submissionObject: {},
   };
 
+  let convert = {
+    BTC: 'crypto',
+  };
   function topSelector(val) {
-    let obj = withdrawalTargets[val];
+    let targets = $user.userInfo.withdrawaltargets;
+    let obj = {};
+    if (val in targets) {
+      obj = targets[val];
+    } else {
+      console.log('HJAHHAHAH');
+      obj.type = 'new';
+    }
+    console.log(obj);
     group = false;
     individual = false;
+    console.log('MY TIME');
     if (obj.type != 'new') {
-      configOptions.withdrawalTargetObj = obj;
       configOptions.submissionObject = obj;
+      let withdrawalClass = convert[obj.withdrawalType];
+      console.log(withdrawalClass);
+      configOptions.submissionObject.withdrawalClass = withdrawalClass;
+      configOptions.withdrawalTargetObj = obj;
+      console.log(configOptions.submissionObject.withdrawalClass);
       addressValid = true;
       nameValid = true;
     } else {
+      console.log('OMG I HATE THIS');
+      console.log(obj);
       configOptions.submissionObject = {};
       configOptions.withdrawalTargetObj = obj;
       addressValid = false;
@@ -108,11 +114,10 @@
     }
   }
   function bottomSelector(val) {
+    if (val !== undefined) {
+      configOptions.submissionObject.withdrawalClass = convert[val];
+    }
     console.log(`SELECTED ${val}`);
-    let convert = {
-      BTC: 'crypto',
-    };
-    configOptions.submissionObject.withdrwaltype = convert[val];
   }
   function doThing(val) {
     console.log(val);
@@ -122,16 +127,12 @@
 
   let nameValid = true;
   let addressValid = true;
-  export let popup;
-  $: manageChecked(group, individual);
-  $: bottomSelector(configOptions.submissionObject.type);
-  $: doThing(configOptions.withdrawalTargetObj);
+  onMount(() => {
+    console.log($user);
+  });
 </script>
 
-<div id="container">
-  <b>Withdrawal Gems</b>
-  <h3>You have {numOfGems} Gems</h3>
-  <div class="mid-break"></div>
+<div in:fly id="container">
   <InputNumber placeholder="Gems" min="200" max={numOfGems} bind:value={gemInput} />
   {#if gemInput >= 200}
     <div in:fly out:fade>
@@ -141,18 +142,20 @@
         bind:value={configOptions.withdrawalTargetInt}
         on:change={() => topSelector(configOptions.withdrawalTargetInt)}
       >
-        {#each withdrawalTargets as obj, i}
-          <option value={i}>{obj.name}</option>
+        {#each Object.values($user.userInfo.withdrawaltargets) as obj, i}
+          <option value={obj.name}>{obj.name}</option>
         {/each}
+        <option value="-1">Create new wallet</option>
       </select>
     </div>
+
     {#if configOptions.withdrawalTargetObj.type == 'new'}
       <div class="mid-break"></div>
       <div id="bold-spacer">
         <b>Create new withdrawal target</b>
       </div>
       <select bind:value={configOptions.submissionObject.type}>
-        <option selected>BTC</option>selec
+        <option selected>BTC</option>
       </select>
       <div in:fly id="withdrawal-options">
         <div in:fly>
@@ -172,7 +175,7 @@
       </div>
       <div class="mid-break"></div>
     {/if}
-    {#if configOptions.submissionObject.withdrwaltype == 'crypto' && nameValid && addressValid}
+    {#if configOptions.submissionObject.withdrawalClass == 'crypto' && nameValid && addressValid}
       <div in:fly id="withdrawal-options">
         <CheckBox bind:checked={group} checkBoxLabel="Group Withdrawal" />
         <CheckBox bind:checked={individual} checkBoxLabel="Individual Withdrawal" />
@@ -227,7 +230,12 @@
 
 <style>
   #container {
-    width: 35vw;
+    margin-left: 10px;
+    margin-right: 10px;
+    margin-top: 20px;
+    overflow-y: scroll;
+    width: 50vw;
+    height: 40vw;
     margin-bottom: 2%;
   }
 
@@ -268,5 +276,9 @@
 
   #bold-spacer {
     margin-bottom: 0.5rem;
+  }
+  #withdrawal-button {
+    all: initial;
+    width: 120px;
   }
 </style>

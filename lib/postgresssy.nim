@@ -31,7 +31,7 @@ type
     rowId* : int
     userRowId* : int
     timeStarted* : DateTime
-    recievingAddress* : string
+    receivingAddress* : string
     coinType* : string
     priceUsdATOTS* : float
     totalValue* : float
@@ -61,7 +61,7 @@ type
     creditCardBlockIv* : Option[string]
     cryptoAddress*  : Option[string]
     name* : string
-    IsActive* : bool
+    isActive* : bool
   Match* = object
     rowId : int
     title : string
@@ -190,7 +190,7 @@ insert into private.TransactionData(Fee, NumberOfOutputs, Transaction, TxId, Out
 """
 
 const depositEvent = sql"""INSERT INTO private.UserDepositEvent
-  (userRowId, TimeStarted, RecievingAddress, CoinType, PriceUsdATOTS, ValueATOTS, DepositAmount, ResultGems)
+  (userRowId, TimeStarted, receivingAddress, CoinType, PriceUsdATOTS, ValueATOTS, DepositAmount, ResultGems)
   Values(?, UTC(), ?, ?, ?, ?, ?, ?) RETURNING RowId
   """
 

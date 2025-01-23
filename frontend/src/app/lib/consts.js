@@ -1,15 +1,39 @@
 export const mainHeight = 85;
 let api = 'http://localhost:7070';
-import { cacheData, user } from './store.js';
+import { cacheData, user, page } from './store.js';
 import { get, writable } from 'svelte/store';
-import Router from 'svelte-spa-router';
+
+export function parsePath(path) {
+  if (path === undefined || path === null || path.length == 0) {
+    return '/';
+  }
+  let result = path.toLowerCase();
+  if (result[path.length - 1] != '/') {
+    result += '/';
+  }
+  return result;
+}
+
+export function changePage(href) {
+  console.log('!!!!', href);
+
+  if (href != window.location.pathname) {
+    history.pushState('', null, href);
+  }
+  page.set(window.location.pathname);
+}
+export function logOut() {
+  cacheData.set({ set: false });
+  user.set({ set: false });
+}
 export async function callAPI(endPoint, params = null, showPopup) {
   let token;
   let cache = get(cacheData);
+  console.log(cache);
   if (cache !== undefined && cache.set == true) {
     if (params != null) {
       if ('headers' in params) {
-        params.headers['Authorization'] = `Bearer ${token}`;
+        params.headers['Authorization'] = `Bearer ${cache.token}`;
       } else {
         params.headers = {
           Authorization: `Bearer ${cache.token}`,
@@ -23,9 +47,7 @@ export async function callAPI(endPoint, params = null, showPopup) {
   let fetchResult = await fetch(location, params);
   let code = fetchResult.status;
   if (code == 418) {
-    console.log('KILL MMEEEEEEEE');
-    cacheData.set({ set: false });
-    user.set({ set: false });
+    logOut();
     return;
   }
 

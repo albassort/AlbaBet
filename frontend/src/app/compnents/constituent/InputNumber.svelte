@@ -47,6 +47,7 @@
     width: 50%;
     height: 2rem;
     justify-content: center;
+    text-align: left;
     border-radius: 8px;
   }
   .input-wrapper label {

@@ -1,10 +1,10 @@
 <script>
   let loginRequest = { username: '', password: '', email: '' };
-  import InputText from './constituant/InputText.svelte';
+  import InputText from './constituent/InputText.svelte';
   import { cacheData } from '@app/lib/store';
   import { callAPIPost, callAPIGet } from '../lib/consts';
   import { user } from '@app/lib/store';
-  import A from './constituant/A.svelte';
+  import A from './constituent/A.svelte';
   export let popup;
   async function doLogin() {
     console.log(loginRequest);
@@ -33,14 +33,22 @@
 
 <div id="fields">
   <h3>Hey! Welcome Back! Login:</h3>
-  <InputText bind:text={loginRequest.username} placeholder="Username" />
-  <InputText bind:text={loginRequest.email} placeholder="Email" />
-  <InputText bind:text={loginRequest.password} type="password" placeholder="Password" />
-  <small id="need-help"><A href="/TOS">Need Help?</A></small>
-  <div id="spacer" />
-  <div id="button-wrapper">
-    <button on:click={doLogin}>Login!</button>
-  </div>
+  <form on:submit={(e) => e.preventDefault()}>
+    <InputText rqeuired bind:text={loginRequest.username} placeholder="Username" />
+    <InputText
+      required
+      autocomplete="email"
+      type="email"
+      bind:text={loginRequest.email}
+      placeholder="Email"
+    />
+    <InputText required bind:text={loginRequest.password} type="password" placeholder="Password" />
+    <small id="need-help"><A href="/TOS">Need Help?</A></small>
+    <div id="spacer" />
+    <div id="button-wrapper">
+      <button type="submit" on:click={doLogin}>Login!</button>
+    </div>
+  </form>
 </div>
 
 <style>

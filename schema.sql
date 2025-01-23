@@ -79,7 +79,7 @@ create table private.UserDepositEvent (
     RowId SERIAL PRIMARY KEY,
     UserRowId Integer references private.Users (RowId) not null,
     TimeStarted timestamp not null default UTC(),
-    RecievingAddress varchar(256) not null,
+    ReceivingAddress varchar(256) not null,
     CoinType Varchar(12) not null,
     PriceUsdATOTS decimal not null,
     ValueATOTS decimal,

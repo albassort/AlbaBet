@@ -1,19 +1,23 @@
 <script>
+  import { Tooltip } from '@svelte-plugins/tooltips';
+  import { BarsOutline, UserSolid, ArrowLeftOutline } from 'flowbite-svelte-icons';
   import Router from './compnents/Router.svelte';
   import { user, scroll, cacheData, page } from './lib/store';
-  import { callAPI, callAPIGet } from './lib/consts';
+  import A from './compnents/constituent/A.svelte';
+  import { callAPI, callAPIGet, logOut } from './lib/consts';
   import logo from '@assets/logo.png';
   import { backOut } from 'svelte/easing';
   import { derived, get, writable, readable, readonly } from 'svelte/store';
-  import { fly } from 'svelte/transition';
+  import { fly, scale } from 'svelte/transition';
   import { onMount } from 'svelte';
-  import WithdrawalTargets from './compnents/WithdrawalTargets.svelte';
+  import ManageGems from './compnents/ManageGems.svelte';
   import SignUp from './compnents/SignUp.svelte';
   import TOS from './compnents/TOS.svelte';
   import Deposit from './compnents/Deposit.svelte';
-
+  import WithdrawalModal from './compnents/WithdrawalModal.svelte';
   import Login from './compnents/Login.svelte';
   import Testing from './compnents/Testing.svelte';
+  import { Li } from 'flowbite-svelte';
 
   let mainHeight = 84;
   let currentUrl = window.location.href;
@@ -46,7 +50,6 @@
   let disableScroll = true;
   $: hide_window(disableScroll);
   onMount(async () => {
-    page.set(window.location.pathname);
     console.log('set');
     let cache = localStorage.getItem('cache');
     console.log(cache);
@@ -58,11 +61,34 @@
       cacheData.set(cached);
       user.set({ set: true, userInfo: cached.userInfo });
       let userInfo = await callAPIGet('userinfo', popup, cached.token);
+      if (userInfo) {
+        cached.userInfo = userInfo;
+        cacheData.set(cached);
+        user.set({ set: true, userInfo: userInfo.body });
+      }
+      console.log($user);
     } else {
       cacheData.set({ set: false });
       console.log('SETTING!!!');
     }
   });
+
+  let showUserMenu = false;
+  let freeClick = false;
+  function showMenu() {
+    freeClick = false;
+    showUserMenu = true;
+  }
+  document.addEventListener('click', () => {
+    console.log(showUserMenu);
+    if (showUserMenu && freeClick == false) {
+      freeClick = true;
+    } else if (showUserMenu && freeClick) {
+      freeClick = false;
+      showUserMenu = false;
+    }
+  });
+
   cacheData.subscribe((x) => {
     if (x !== undefined && x !== null) {
       localStorage.setItem('cache', JSON.stringify(x));
@@ -71,7 +97,11 @@
   let routes = {
     '/login/': Login,
     '/TOS': TOS,
+    '/ManageGems/': ManageGems,
   };
+  window.addEventListener('popstate', (e) => {
+    page.set(window.location.pathname);
+  });
 </script>
 
 <main id="main">
@@ -93,8 +123,6 @@
         <img alt="logo" src={logo} />
       </div>
       <div id="header">
-        <a>Deposit</a>
-        <a>Withdrawal</a>
         <a>Bet</a>
       </div>
       <div id="user-info">
@@ -103,22 +131,47 @@
             <a>60000 Gems </a>
           </div>
           <div>
-            <a on:click={() => console.log('!!')}>{$user.userInfo.displayName}</a>
+            <div id="display-name" on:click={() => (showUserMenu = !showUserMenu)}>
+              {$user.userInfo.displayName}
+              <div id="bar-outline">
+                <BarsOutline />
+              </div>
+            </div>
+            {#if showUserMenu}
+              <ul in:fly id="dropdown">
+                <li>
+                  <button>
+                    <div id="icon">
+                      <UserSolid />
+                    </div>
+                    <p6>User Info</p6>
+                  </button>
+                </li>
+                <li>
+                  <A href="/ManageGems/">
+                    <p6>Manage Gems</p6>
+                  </A>
+                </li>
+                <li>
+                  <button on:click={logOut}>
+                    <div id="icon">
+                      <ArrowLeftOutline />
+                    </div>
+                    <p6>Log Out</p6>
+                  </button>
+                </li>
+              </ul>
+            {/if}
           </div>
         {:else}
           <div id="login">
-            <a
-              on:click={() => {
-                user.set({ set: true });
-                console.log($user);
-              }}>Login!</a
-            >
+            <A href="/login/">Login!</A>
           </div>
         {/if}
       </div>
     </nav>
     <main style={disableScroll ? 'overflow-y : hidden !important' : ''} id="true-body">
-      <Router {routes} />
+      <Router {routes} {popup} />
     </main>
     <div class="border"></div>
     <footer>
@@ -227,10 +280,10 @@
     font-weight: bold;
   }
   #true-body {
+    width: 100%;
     margin-top: 5vh;
-    margin-left: 2.5vw;
-    margin-right: 2.5vw;
     min-height: 85vh;
+
     border: solid black 1px;
     display: flex;
     justify-content: center;
@@ -280,5 +333,71 @@
     text-align: right;
     width: 100%;
     margin-right: 10px;
+  }
+
+  #icon {
+    width: 20px;
+    display: flex;
+    justify-items: center;
+    vertical-align: center;
+  }
+
+  #dropdown {
+    z-index: 999;
+    display: grid;
+    flex-direction: column;
+    position: absolute;
+    margin-top: 8px;
+    padding-left: 0px;
+    border: 1px solid black;
+    min-height: 50px;
+    width: 150px;
+  }
+  #dropdown li {
+    display: flex;
+    list-style-type: none;
+    width: 100%;
+    height: 40px;
+  }
+  :global(#dropdown li button) {
+    all: initial;
+    display: flex;
+    flex-direction: row;
+    padding-left: 5px;
+    width: 100%;
+    background-color: #eeeeee;
+  }
+  :global(#dropdown li button:hover) {
+    background-color: #dddddd;
+  }
+  :global(#dropdown li button:active) {
+    background-color: #cccccc;
+  }
+  :global(#dropdown li p6) {
+    margin-top: auto;
+    margin-bottom: auto;
+    font-size: 10px;
+    margin-left: 7px;
+  }
+  #display-name {
+    display: flex;
+    vertical-align: center;
+
+    text-align: center;
+    justify-content: center;
+    align-items: center;
+  }
+
+  #bar-outline {
+    margin-left: 4px;
+    display: flex;
+    width: 35px;
+    vertical-align: center;
+  }
+  #user-info {
+    font-size: 20px;
+  }
+  a {
+    font-size: 20px;
   }
 </style>

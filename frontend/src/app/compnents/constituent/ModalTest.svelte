@@ -1,5 +1,6 @@
 <script>
-  import { scroll } from '../lib/store';
+  import { fade, fly } from 'svelte/transition';
+  import { scroll } from '../../lib/store';
 
   export let showModal = false;
   function run() {
@@ -13,12 +14,13 @@
 </script>
 
 {#if showModal}
-  <div id="content">
+  <div in:fly id="content">
     <slot></slot>
   </div>
   <button
+    in:fly
     on:click={() => {
-      console.log(showModal);
+      console.log('meow');
       showModal = false;
     }}
     id="modal"
@@ -34,8 +36,6 @@
     position: fixed;
     top: 50%;
     left: 50%;
-    height: 200px;
-    width: 200px;
     background: white;
   }
   #modal {

@@ -63,15 +63,15 @@ type
         address : string
         amountBTC : float
         gems : uint
-  DepositEventUserFacing = object
-    timeStarted : Unix
-    recievingAddress : string
-    coinType : string
-    depositAmount : float
-    gems : uint
-    finished : bool
-    expired : bool
-    timeEnded : Option[Unix]
+  UserDepositEventPublic = object
+    timeStarted* : Unix
+    receivingAddress* : string
+    coinType* : string
+    depositAmount* : float
+    resultGems* : uint64
+    finished* : bool
+    expired* : bool
+    TimeEnded* : Option[Unix]
   WithdrawalEventRequest = object
     name : string
     amount : uint
@@ -96,7 +96,10 @@ type
     accountCreationTime* : Unix
     email : string
     idVerified : bool
-    gems*: uint64
+    gems: uint64
+    withdrawaltargets : Table[string, WithdrawaltargetsPublic]
+    withdrawalEvents : seq[UserWithdrawalEventPublic]
+    depositEvents : seq[UserDepositEventPublic]
   AllocateBetRequest = object
     amount : uint
     choiceIndex : uint
@@ -129,9 +132,23 @@ type
         token : string
   CompressionOptions = enum
     None, ZSTD, BR
+  UserWithdrawalEventPublic* = object
+    withdrawalTargetName* : string
+    time* : Unix
+    isComplete* : bool
+    totalGems* : int
+    groupingStratagy* : string
+    timeCompleted* : Option[Unix]
+  WithdrawalTargetsPublic* = object
+    withdrawalType : string
+    TimeAdded : Unix
+    cryptoAddress  : Option[string]
+    name : string
+    IsActive : bool
 
 var keepAliveChannel = createShared(Channel[KeepAlivePacket], sizeOf(KeepAlivePacket))
 keepAliveChannel[].open()
+
 
 
 proc respondPreflight() : TableRef[string, string] =
@@ -281,7 +298,9 @@ proc checkBarrer(a : Request, b : ApiData) : Option[User] =
   let parsedJwt =
     try:
       toJWT(jwtToken)
-    except:
+    except Exception as e:
+      echo jwtToken
+      echo e[]
       a.respond(400, "Failed to parse JWT.")
       return none[User]()
 
@@ -310,7 +329,19 @@ proc validateParams(a : JsonNode, b : varargs[string])  : bool =
       return false
   return true
 
-
+proc copyToSubset[A;B](src : A, dst : var B) =
+  for name1, field1  in src.fieldPairs:
+    for name2, field2 in dst.fieldPairs:
+      when name1 == name2:
+        when field2 is Unix:
+          field2 = toUnix field1
+        when field2 is Option[Unix] and field1 is Option[DateTime]:
+          if field1.isSome():
+            field2 = some(toUnix field1.get())
+          else:
+            field2 = none[Unix]()
+        when field2 isnot Option[Unix] and field2 isnot Unix and field2 isnot Option[DateTime]:
+          field2 = field1
 
 #API ENDPOINTS START HERE
 
@@ -507,43 +538,16 @@ proc doThing(a : Request, b : ApiData) =
   except CatchableError as e:
     echo e[]
 
-proc getDepositEvents(a : Request, b : ApiData) =
-  let user = checkBarrer(a,b)
-  if user.isNone():
-    return
+proc getDepositEvents(user : User ,b : ApiData) : seq[UserDepositEventPublic] =
 
-  let verifiedUser = user.get()
-  let params = convertUriQueryToTable a.path
-
-  let page = parseUintFromParams("page", uint 0, params)
-  let eventCount = parseUintFromParams("page-length", uint 50, params)
-
-  let offset =
-    if page == 0 or eventCount == 0:
-      0
-    else:
-      int(1*(eventCount*page))
-
-  echo (page, eventCount, offset)
-  let totalEvents = parseInt b.db.getRow(sql"""
-                select count(*) from private.UserDepositEvent where userRowId = ?
-  """, verifiedUser.userRowId)[0]
-
-  let events = fastRowsTyped[DepositEventUserFacing](b.db, sql"""select
-      TimeStarted, RecievingAddress, CoinType,
-      DepositAmount, ResultGems, Finished, Expired, TimeEnded from private.UserDepositEvent where userRowId = ? order by RowId asc LIMIT 50 OFFSET ?""",
-      verifiedUser.userRowId, offset).toSeq()
-
-  print events
-
-  let responseResult  = %* {
-    "page" : page,
-    "page-length" :eventCount,
-    "totalEvents" : totalEvents,
-    "events" : events
-  }
-
-  respondJson(a,b, true, responseResult)
+  let totalEvents = fastRowsTyped[UserDepositEvent](b.db, sql"""
+        select * from private.UserDepositEvent where userRowId = ?""", user.userRowId).toSeq().map(x=>x.get())
+  var publicEvents = newSeq[UserDepositEventPublic](totalEvents.len)
+  for x in 0 .. totalEvents.high:
+    let newObj = new UserDepositEventPublic
+    copyToSubset(totalEvents[x], newObj[])
+    publicEvents[x] = newObj[]
+  return publicEvents
 
 proc createWithdrawalEvent(a : Request, b : ApiData) =
   var verifiedUser : User
@@ -589,8 +593,34 @@ proc getUserData(a : Request, b : ApiData) =
 
   let gems = parseUint b.db.getRow(sqL"select gems from private.userData where rowId = ?", verifiedUser.userRowId)[0]
 
-  var response = new UserDataResponse
+  let withdrawalTargets = fastRowstyped[WithdrawalTargets](b.db, sql"select * from private.WithdrawalTargets where UserRowId = ? order by TimeAdded asc", verifiedUser.userRowId).toSeq().map(x=>x.get())
+  var publicWithdrawalTargets =  initTable[string, WithdrawalTargetsPublic]()
+  for x in 0 .. withdrawaltargets.high:
+    let target =  withdrawaltargets[x]
+    if not target.isActive:
+      continue
 
+    let public = new WithdrawalTargetsPublic
+    copyToSubset(target, public[])
+    publicWithdrawalTargets[public.name] = public[]
+
+  let withdrawalEvents = fastRowstyped[UserWithdrawalEvent](b.db, sql"select * from private.UserWithdrawalEvent where UserRowId = ? order by Time asc", verifiedUser.userRowId).toSeq().map(x=>x.get())
+  var publicEvents : seq[UserWithdrawalEventPublic]
+  publicEvents.setLen(withdrawalEvents.len)
+  for x in 0 .. withdrawalEvents.high:
+    let event = withdrawalEvents[x]
+    let public = new UserWithdrawalEventPublic
+    copyToSubset(event, public[])
+    let target = withdrawalTargets.filter(x=>x.rowId == event.withdrawalTarget)
+    public[].withdrawalTargetName = target[0].name
+    publicEvents[x] = public[]
+    print publicEvents
+
+  let depositEvents = getDepositEvents(verifiedUser, b)
+  var response = new UserDataResponse
+  response[].withdrawalTargets = publicWithdrawalTargets
+  response[].withdrawalEvents = publicEvents
+  response[].depositEvents = depositEvents
   response[].userId = verifiedUser.userId
   response[].displayName = verifiedUser.displayName
   response[].username = verifiedUser.username
@@ -756,7 +786,6 @@ paths["login"] = login
 paths["register"] = register
 paths["createwithdrawaltarget"] = createWithdrawalTarget
 paths["deposit"] = createDepositEvent
-paths["depositevents"] = getDepositEvents
 paths["withdrawal"] = createWithdrawalEvent
 paths["userinfo"] = getUserData
 paths["bet"] = makeBet

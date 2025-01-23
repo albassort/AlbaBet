@@ -1,21 +1,21 @@
 <script>
-  import { page } from '../../lib/store';
+  import { changePage } from '@app/lib/consts';
   export let href = '';
 </script>
 
-<button
+<div
   on:click={() => {
-    page.set(href);
+    changePage(href);
   }}
 >
   <slot></slot>
-</button>
+</div>
 
 <style>
-  button {
+  div {
     all: inherit;
   }
-  button:hover {
+  div:hover {
     cursor: grabbing;
   }
 </style>
