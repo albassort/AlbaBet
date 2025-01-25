@@ -27,7 +27,8 @@ import uuid4
 import std/nativesockets
 import nimPGP
 import nimcrypto
-
+import random
+randomize()
 type
   ApiData = object
     db : DbConn
@@ -283,15 +284,17 @@ proc parseUintFromParams(key : string, default : uint, params : Table[string, st
         echo e[]
         default
 
-proc checkBarrer(a : Request, b : ApiData) : Option[User] =
+proc checkBarrer(a : Request, b : ApiData, close = true) : Option[User] =
   if "Authorization" notin a.headers:
-    a.respond(400, "No Auth Token")
+    if close:
+      a.respond(400, "No Auth Token")
     return none[User]()
 
   let token = a.headers["Authorization"]
   let split = token.split("Bearer ")
   if split.len != 2:
-    a.respond(400, "No Bearer.")
+    if close:
+      a.respond(400, "No Bearer.")
     return none[User]()
 
   let jwtToken = split[1]
@@ -301,23 +304,26 @@ proc checkBarrer(a : Request, b : ApiData) : Option[User] =
     except Exception as e:
       echo jwtToken
       echo e[]
-      a.respond(400, "Failed to parse JWT.")
+      if close:
+        a.respond(400, "Failed to parse JWT.")
       return none[User]()
 
   if not verify(parsedJwt, getJWSKey(), HS256):
-    a.respond(400, "Invalid signature on JWT. Malitious Intent?")
-
+    if close:
+      a.respond(400, "Invalid signature on JWT. Malitious Intent?")
     return none[User]()
 
   let row = b.db.getRow(sql"select UserRowId from private.TokenIssued where token = ? and UTC() between TimeIssued and TimeExpires and IsRevoked = false", jwtToken)
   if row[0] == "":
-    a.respond(418, "Invalid Bearer", respondPreflight())
+    if close:
+      a.respond(418, "Invalid Bearer", respondPreflight())
     return none[User]()
   let user = getUserByRowid(b.db, parseInt row[0])
 
   if user.isNone():
     if row[0] == "":
-      a.respond(400, "User Not Found/Inactive. Your Bearer should be revoked, but it is not. Make a Ticket.")
+      if close:
+        a.respond(400, "User Not Found/Inactive. Your Bearer should be revoked, but it is not. Make a Ticket.")
       return none[User]()
 
   return user
@@ -499,7 +505,7 @@ proc createWithdrawalTarget(a : Request, b : ApiData) =
         return
 
       let name = b.db.getRow(sql"select * from private.WithdrawalTargets where userRowId = ? and (name = ? or CryptoAddress = ?) and IsActive = true limit 1", verifiedUser.userRowId, body.name, body.address)
-      print name
+      # print name
       if name[0].len != 0:
         a.respond(400, "Name/Address already taken by other target!", respondPreflight())
         return
@@ -614,7 +620,7 @@ proc getUserData(a : Request, b : ApiData) =
     let target = withdrawalTargets.filter(x=>x.rowId == event.withdrawalTarget)
     public[].withdrawalTargetName = target[0].name
     publicEvents[x] = public[]
-    print publicEvents
+    # print publicEvents
 
   let depositEvents = getDepositEvents(verifiedUser, b)
   var response = new UserDataResponse
@@ -628,9 +634,8 @@ proc getUserData(a : Request, b : ApiData) =
   response[].email = verifiedUser.email
   response[].idVerified = verifiedUser.idVerified
   response[].gems = gems
-  echo response[]
 
-  print toJson response
+  # print toJson response
 
   var message = KeepAlivePacket(packetType : SendMessageToUser)
   message.packetType = SendMessageToUser
@@ -705,11 +710,14 @@ proc initOrIncl[A,B](key : A, a : B, b : var TableRef[A, HashSet[B]]) =
     b[key] = toHashSet[B](@[a])
 
 proc manageTable[A,B](value : B, b : var TableRef[A, HashSet[B]]) =
+  var keysToDel : seq[A]
   for (key,val) in b.pairs:
     if value in val:
       b[key].excl(value)
       if b[key].len == 0:
-        b.del(key)
+        keysToDel.add(key)
+  for key in keysToDel:
+    b.del(key)
 
 proc removeUUIDFromCache(
       uuid : Uuid,
@@ -729,8 +737,10 @@ proc purgeClosedUUIDs(
   var deadUuids : seq[Uuid]
   for (key, val) in requests.pairs:
     if val.socket.getFd() == osInvalidSocket:
+      echo "DEAD"
       deadUuids.add(key)
     else:
+      echo "NOT DEAD"
       result+=1
   for uuid in deadUuids:
     removeUUIDFromCache(uuid, paths, userIds, tokens)
@@ -746,39 +756,89 @@ proc manageKeepAliveConnections(a : ptr Channel[KeepAlivePacket])  {.gcsafe, thr
   while true:
     let request = a[].tryRecv()
     if not request.dataAvailable:
-      sleep sleepInterval
+      sleep sleepInterval*4
       continue
-    let msg = request.msg
+    var requests = @[request.msg]
+    let messages = a[].peek
+    if messages != 0:
+      for x in 1 .. messages:
+        let recv = a[].tryRecv()
+        if recv.dataAvailable:
+          requests.add(recv.msg)
+
+    echo "NUM OF MESSAGES: " & $messages
 
     numOfConnections = purgeClosedUUIDs(openConnections, tokenToRequest, userIdToRequest, endPointToRequest)
+    for msg in requests:
+      echo msg
+      case msg.packetType
+        of NewConnection:
+          echo "HERE"
+          # We need to move the FD between threads for capacity reasons.
+          # We send it as a shared bloc, then free it.
 
-    case msg.packetType
-      of NewConnection:
-        # We need to move the FD between threads for capacity reasons.
-        # We send it as a shared bloc, then free it.
-        let req = deepCopy(msg.request[])
-        freeShared(msg.request)
-        req.sendEventSourceMessage("world!")
-        let path = processPath(req.path.path)
-        let user = checkBarrer(req,b)
-        var newUuid = uuid4()
-        openConnections[newUUid] = req
-        initOrIncl(path, newUuid, endPointToRequest)
-        if user.isSome():
-          let token = req.headers["Authorization"].split("Bearer ")[1]
-          let userRowId = user.get().userRowId
-          initOrIncl(userRowId, newUuid, userIdToRequest)
-          initOrIncl(token, newUuid, tokenToRequest)
-      of SendMessageToUser:
-        if msg.userRowId in userIdToRequest:
-          let connectedClients = userIdToRequest[msg.userRowId]
-          for connection in connectedClients:
-            sendEventSourceMessage(openConnections[connection], msg.message)
-      else:
-        discard
+          var newUuid = uuid4()
 
+          openConnections[newUUid] = deepCopy(msg.request[])
+          let req = openConnections[newUUid]
+          freeShared(msg.request)
+          req.sendEventSourceMessage("world!")
+          let path = processPath(req.path.path)
+          let user = checkBarrer(req,b, false)
+          initOrIncl(path, newUuid, endPointToRequest)
+          if user.isSome():
+            let token = req.headers["Authorization"].split("Bearer ")[1]
+            let userRowId = user.get().userRowId
+            initOrIncl(userRowId, newUuid, userIdToRequest)
+            initOrIncl(token, newUuid, tokenToRequest)
+
+          numOfConnections+=1
+        of SendMessageToUser:
+          if msg.userRowId in userIdToRequest:
+            let connectedClients = userIdToRequest[msg.userRowId]
+            for connection in connectedClients:
+              sendEventSourceMessage(openConnections[connection], msg.message)
+        of SendMessageToAll:
+          echo "HERE2~!"
+          echo "Num of Connections: " & $openConnections.keys.toSeq().len
+          var brokenUUids : seq[Uuid]
+          for (uuid, request) in openConnections.pairs:
+            try:
+
+              sendEventSourceMessage(request, msg.message)
+            except Exception as e:
+
+              removeUUIDFromCache(uuid,  endPointToRequest, userIdToRequest, tokenToRequest)
+              brokenUUids.add(uuid)
+              echo e[]
+              continue
+            echo "END"
+
+          for uuid in brokenUUids:
+            openConnections.del(uuid)
+        else:
+          discard
+    echo "3"
+    sleep 5
+    echo numOfConnections
+
+proc meow() =
+  var old = 0
+  while true:
+    let new = rand(0 .. 100)+old
+    let obj = %* {
+      "old" : old ,
+      "new" : new
+    }
+    old = new
+    let packet = KeepAlivePacket(message: toJson obj, packetType: SendMEssageToAll)
+    echo obj
+    keepAliveChannel[].send(packet)
+    sleep 1000
 var t : Thread[ptr Channel[KeepAlivePacket]]
-createThread(t,manageKeepAliveConnections, keepAliveChannel)
+var t2 : Thread[void]
+createThread(t, manageKeepAliveConnections, keepAliveChannel)
+createThread(t2, meow)
 
 var paths : Table[string, proc(a: Request, b: ApiData){.gcsafe.}]
 paths["/"] = doThing
@@ -801,7 +861,12 @@ paths["getadmincode"] = generateAdminLoginCode
 
 var eventSourcePaths : HashSet[string]
 eventSourcePaths.incl("events")
-let eventSourceHeaders = newTable {"Content-Type": "text/event-stream", "Connection" : "Keep-Alive"}
+let eventSourceHeaders = newTable {
+  "Content-Type": "text/event-stream",
+  "Connection" : "Keep-Alive",
+  "Access-Control-Allow-Origin" : "*",
+  "Access-Control-Allow-Methods": "GET",
+}
 
 let handler = initHandler[ApiData](init, paths, 12, onUncaughtException)
 let socket = newSocket()
@@ -824,7 +889,7 @@ while true:
       if "Accept" notin req.headers or "Connection" notin req.headers:
         #Wrong content
         echo "2"
-        req.respond(406, "")
+        req.respond(406, "", eventSourceHeaders)
         continue
       let accept = req.headers["Accept"]
       let connection = req.headers["Connection"]

@@ -3,6 +3,12 @@ let api = 'http://localhost:7070';
 import { cacheData, user, page } from './store.js';
 import { get, writable } from 'svelte/store';
 
+export function openEventSource(path) {
+  return new EventSource(api + 'path');
+}
+export function getApiPath() {
+  return api;
+}
 export function parsePath(path) {
   if (path === undefined || path === null || path.length == 0) {
     return '/';
@@ -14,6 +20,10 @@ export function parsePath(path) {
   return result;
 }
 
+export function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export function changePage(href) {
   console.log('!!!!', href);
 
@@ -22,6 +32,7 @@ export function changePage(href) {
   }
   page.set(window.location.pathname);
 }
+
 export function logOut() {
   cacheData.set({ set: false });
   user.set({ set: false });

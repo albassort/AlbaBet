@@ -4,7 +4,7 @@
   import Router from './compnents/Router.svelte';
   import { user, scroll, cacheData, page } from './lib/store';
   import A from './compnents/constituent/A.svelte';
-  import { callAPI, callAPIGet, logOut } from './lib/consts';
+  import { callAPI, callAPIGet, getApiPath, logOut, openEventSource, sleep } from './lib/consts';
   import logo from '@assets/logo.png';
   import { backOut } from 'svelte/easing';
   import { derived, get, writable, readable, readonly } from 'svelte/store';
@@ -21,9 +21,6 @@
 
   let mainHeight = 84;
   let currentUrl = window.location.href;
-  function sleep(ms) {
-    return new Promise((resolve) => setTimeout(resolve, ms));
-  }
 
   let showErrorPopup = false;
   let hasError = false;
@@ -52,21 +49,20 @@
   onMount(async () => {
     console.log('set');
     let cache = localStorage.getItem('cache');
-    console.log(cache);
     if (cache !== 'undefined' && cache != 'null') {
       let cached = JSON.parse(cache);
       if (cached.set == false) {
         return;
       }
       cacheData.set(cached);
+      console.log(cached);
       user.set({ set: true, userInfo: cached.userInfo });
       let userInfo = await callAPIGet('userinfo', popup, cached.token);
       if (userInfo) {
-        cached.userInfo = userInfo;
+        cached.userInfo = userInfo.body;
         cacheData.set(cached);
         user.set({ set: true, userInfo: userInfo.body });
       }
-      console.log($user);
     } else {
       cacheData.set({ set: false });
       console.log('SETTING!!!');
@@ -98,6 +94,7 @@
     '/login/': Login,
     '/TOS': TOS,
     '/ManageGems/': ManageGems,
+    '/': Testing,
   };
   window.addEventListener('popstate', (e) => {
     page.set(window.location.pathname);
@@ -131,12 +128,14 @@
             <a>60000 Gems </a>
           </div>
           <div>
-            <div id="display-name" on:click={() => (showUserMenu = !showUserMenu)}>
-              {$user.userInfo.displayName}
-              <div id="bar-outline">
-                <BarsOutline />
+            {#if $user.userInfo.displayName !== undefined}
+              <div id="display-name" on:click={() => (showUserMenu = !showUserMenu)}>
+                {$user.userInfo.displayName}
+                <div id="bar-outline">
+                  <BarsOutline />
+                </div>
               </div>
-            </div>
+            {/if}
             {#if showUserMenu}
               <ul in:fly id="dropdown">
                 <li>
@@ -359,16 +358,13 @@
     width: 100%;
     height: 40px;
   }
-  :global(#dropdown li button) {
+  :global(#dropdown li button, #dropdown li div) {
     all: initial;
     display: flex;
     flex-direction: row;
     padding-left: 5px;
     width: 100%;
     background-color: #eeeeee;
-  }
-  :global(#dropdown li button:hover) {
-    background-color: #dddddd;
   }
   :global(#dropdown li button:active) {
     background-color: #cccccc;

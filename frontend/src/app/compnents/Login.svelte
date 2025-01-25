@@ -26,6 +26,7 @@
     }
 
     newCache.userInfo = userInfo.body;
+    console.log(newCache);
     cacheData.set(newCache);
     user.set({ set: true, userInfo: userInfo.body });
   }

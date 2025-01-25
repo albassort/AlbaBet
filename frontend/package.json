@@ -79,6 +79,7 @@
   "dependencies": {
     "@felte/validator-zod": "^1.0.17",
     "@melt-ui/svelte": "^0.86.2",
+    "@number-flow/svelte": "^0.3.3",
     "@oneidentity/zstd-js": "^1.0.3",
     "@rifandani/nxact-yutiriti": "^1.2.2",
     "@svelte-plugins/tooltips": "^3.0.1",
@@ -95,6 +96,7 @@
     "svelte-markdown": "^0.4.1",
     "svelte-qrcode": "^1.0.1",
     "svelte-spa-router": "^4.0.1",
+    "svelte-typewriter": "^3.2.3",
     "tailwind-merge": " ^2.2.0",
     "tailwind-variants": " ^0.1.20",
     "type-fest": " ^4.9.0",

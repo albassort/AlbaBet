@@ -7,9 +7,8 @@ import std/uri
 import tables
 import strscans
 import ../btc/src/NimBTC
-
 import db_connector/db_postgres
-
+export options
 type Unix* = distinct uint64
 
 proc parsePostgresTime*(a : string) : DateTime =

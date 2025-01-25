@@ -12,6 +12,7 @@ import sequtils
 import std/algorithm
 import jsony
 import tables
+export db_postgres
 type
   User* = object of RootObj
     userRowId* : int
