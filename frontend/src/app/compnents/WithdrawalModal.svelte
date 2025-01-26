@@ -1,10 +1,11 @@
 <script>
+  import BTCButton from '@assets/BTCButton.png';
   import InputNumber from './constituent/InputNumber.svelte';
   import CheckBox from './constituent/CheckBox.svelte';
   import InputTextCriteria from './constituent/InputTextCriteria.svelte';
   import { user } from '@app/lib/store';
 
-  let gemInput = 0;
+  let gemInput;
   let numOfGems = 10000;
   let group = false;
   let individual = false;
@@ -127,126 +128,132 @@
 
   let nameValid = true;
   let addressValid = true;
-  onMount(() => {
-    console.log($user);
-  });
+
+  function setWithdrawMode(on, mode) {
+    if (on) {
+      if (mode == 'single') {
+        group = false;
+        withdrawMode = 'single';
+      } else if (mode == 'group') {
+        individual = false;
+        withdrawMode = 'group';
+      }
+    } else {
+      if (!group && !individual) {
+        withdrawMode = 'none';
+      }
+    }
+  }
+
+  $: setWithdrawMode(group, 'group');
+  $: setWithdrawMode(individual, 'single');
+  let withdrawMode = 'none';
 </script>
 
 <div in:fly id="container">
-  <InputNumber placeholder="Gems" min="200" max={numOfGems} bind:value={gemInput} />
-  {#if gemInput >= 200}
-    <div in:fly out:fade>
-      <small>this is equal to {gemInput * 140} SAT</small>
-      <br />
-      <select
-        bind:value={configOptions.withdrawalTargetInt}
-        on:change={() => topSelector(configOptions.withdrawalTargetInt)}
-      >
-        {#each Object.values($user.userInfo.withdrawaltargets) as obj, i}
-          <option value={obj.name}>{obj.name}</option>
-        {/each}
-        <option value="-1">Create new wallet</option>
-      </select>
+  <h1>Withdraw Gems</h1>
+
+  <div class="mid-break" />
+  <div id="payment-button">
+    <button id="BTC-Button">
+      <img alt="BTCBUTTON" src={BTCButton} />
+    </button>
+  </div>
+
+  <div class="mid-break"></div>
+  <div id="withdrawal-options">
+    <div style="width : 100%; height : 100%;">
+      <InputNumber placeholder="Gems to withdraw" min="200" max={numOfGems} bind:value={gemInput} />
     </div>
-
-    {#if configOptions.withdrawalTargetObj.type == 'new'}
-      <div class="mid-break"></div>
-      <div id="bold-spacer">
-        <b>Create new withdrawal target</b>
-      </div>
-      <select bind:value={configOptions.submissionObject.type}>
-        <option selected>BTC</option>
-      </select>
-      <div in:fly id="withdrawal-options">
-        <div in:fly>
-          <InputTextCriteria
-            bind:isValid={nameValid}
-            criteria={criteriaName}
-            placeholder="Withdrawal Name"
-          />
-        </div>
-        <div in:fly>
-          <InputTextCriteria
-            bind:isValid={addressValid}
-            criteria={criteriaAddress}
-            placeholder="BTC Address"
-          />
-        </div>
-      </div>
-      <div class="mid-break"></div>
-    {/if}
-    {#if configOptions.submissionObject.withdrawalClass == 'crypto' && nameValid && addressValid}
-      <div in:fly id="withdrawal-options">
-        <CheckBox bind:checked={group} checkBoxLabel="Group Withdrawal" />
-        <CheckBox bind:checked={individual} checkBoxLabel="Individual Withdrawal" />
-      </div>
-      <div id="info">
-        {#if group}
-          <div in:fly>
-            <small
-              >By using group withdrawal, your withdrawal will happen at the next group withdrawal
-              interval
-            </small>
-            <br />
-            <p6>Pros: Lower Fees</p6>
-            <br />
-            <p6>Cons: Slower, Less Anonymus</p6>
-            <br />
-            <div class="mid-break" />
-
-            <small>Estimated Fees: 150 SAT</small>
-          </div>
-        {:else if individual}
-          <div in:fly>
-            <small>By using single withdrawal, your gems are withdrawaled immediately</small>
-            <br />
-            <p6>Pros: Faster, More Anonymus</p6>
-            <br />
-            <p6>Cons: Higher Fees</p6>
-            <div class="mid-break" />
-            <small>Estimated Fees: 2000 SAT</small>
-          </div>
-        {/if}
-      </div>
-      <div>
-        {#if individual ^ group}
-          <div in:fly out:fly>
-            <CheckBox bind:checked={confirmed} checkBoxLabel="Confirm!" />
-            <small
-              >By clicking confirm you confirm that this transaction may not be refundable</small
-            >
-          </div>
-          {#if confirmed}
-            <button
-              on:click={() => popup(true, 'Your withdrawal request was made successfully!')}
-              in:scale={{ speed: 1000 }}>Submit!</button
-            >
-          {/if}
-        {/if}
-      </div>
-    {/if}
+    <InputTextCriteria placeholder="Withdraw Address" criteria={criteriaAddress} />
+  </div>
+  <div in:fly id="withdrawal-options">
+    <CheckBox bind:checked={group} checkBoxLabel="Group Withdrawal" />
+    <CheckBox bind:checked={individual} checkBoxLabel="Individual Withdrawal" />
+  </div>
+  {#if withdrawMode == 'group'}
+    <div in:fly>
+      <small
+        >By using group withdrawal, your withdrawal will happen at the next group withdrawal
+        interval
+      </small>
+      <br />
+      <p6>Pros: Lower Fees</p6>
+      <br />
+      <p6>Cons: Slower, Less Anonymus</p6>
+      <br />
+    </div>
+  {:else if withdrawMode == 'single'}
+    <div in:fly>
+      <small>By using single withdrawal, your gems are withdrawaled immediately</small>
+      <br />
+      <p6>Pros: Faster, More Anonymus</p6>
+      <br />
+      <p6>Cons: Higher Fees</p6>
+      <small>Estimated Fees: 2000 SAT</small>
+    </div>
   {/if}
+  <br />
+
+  <div class="mid-break" />
+  <div in:fly out:fly>
+    <CheckBox bind:checked={confirmed} checkBoxLabel="Confirm!" />
+    <small>By clicking confirm you confirm that this transaction may not be refundable</small>
+  </div>
+
+  <button
+    on:click={() => popup(true, 'Your withdrawal request was made successfully!')}
+    in:scale={{ speed: 1000 }}>Submit!</button
+  >
 </div>
 
 <style>
+  #payment-button {
+    display: grid;
+    align-content: center;
+    height: 50px;
+    grid-template-columns: 1fr 1fr 1fr 1fr;
+    margin-bottom: 1vw;
+  }
+  #BTC-Button:hover {
+    background-color: #f09010;
+  }
+  #payment-button *:hover {
+    cursor: grab;
+  }
+
+  h1 {
+    margin-top: 0px;
+  }
+
+  #BTC-Button {
+    all: initial;
+    background-color: #f7931a;
+    height: 50px;
+    display: flex;
+    justify-content: center;
+  }
   #container {
     margin-left: 10px;
     margin-right: 10px;
     margin-top: 20px;
     overflow-y: scroll;
-    width: 50vw;
-    height: 40vw;
+    height: 75vh;
+    width: 85vw;
     margin-bottom: 2%;
   }
+  #input-fields {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    justify-content: space-between;
+    width: 100%;
+    gap: 10vw;
+  }
 
-  select,
   button {
     border-radius: 8px;
   }
-  #info {
-    margin-top: 1.2vh;
-    line-height: 19px;
-  }
+
   p6 {
     font-size: 1vw;
   }
@@ -255,9 +262,7 @@
     gap: 2vw;
     width: 100%;
   }
-  #withdrawal-options * {
-    width: 50%;
-  }
+
   button {
     height: 3vw;
     width: 100%;
@@ -272,13 +277,5 @@
   button:hover {
     background-color: black;
     color: white;
-  }
-
-  #bold-spacer {
-    margin-bottom: 0.5rem;
-  }
-  #withdrawal-button {
-    all: initial;
-    width: 120px;
   }
 </style>

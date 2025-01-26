@@ -9,7 +9,7 @@
 </script>
 
 <button on:click={() => doThing()} class="checkbox-container {checked ? 'selected' : ''}">
-  <input bind:value={checked} {checked} name={checkBoxLabel} type="checkbox" />
+  <input {...$$restProps} bind:value={checked} {checked} name={checkBoxLabel} type="checkbox" />
 
   <div class="checkbox-label-container">
     <label for={checkBoxLabel}>{checkBoxLabel}</label>

@@ -1,12 +1,16 @@
 <script>
   import NumberFlow from '@number-flow/svelte';
-  import { Button } from 'flowbite-svelte';
   import Slide from 'flowbite-svelte/Slide.svelte';
   import QrCode from 'svelte-qrcode';
-  import Typewriter from 'svelte-typewriter';
+  import Typewriter, { concurrent } from 'svelte-typewriter';
+  import ModalTest from './constituent/ModalTest.svelte';
+  import InputNumber from './constituent/InputNumber.svelte';
+  import Deposit from './Deposit.svelte';
+
   import { fade, fly, scale, slide } from 'svelte/transition';
   import { sleep, getApiPath } from '@app/lib/consts';
   import { onMount } from 'svelte';
+  import CheckBox from './constituent/CheckBox.svelte';
   let dataLeft = '23498ewroihjdfoilgjdriloghsefq';
   let timeRemaining = 360000 * 1000;
   let hourDiv = 60 * 60 * 1000;
@@ -33,10 +37,22 @@
     betRight: 2501,
     betLeftChange: 0,
     betRightChange: 0,
+    betMeta: {
+      left: { totalBetters: 100, returnRate: '1:1.25', maxBet: 2000 },
+      right: { totalBetters: 100, returnRate: '1:1.25', maxBet: 2000 },
+    },
   };
-  let betLeft = 10;
-  let betRight = 2501;
+  function calculateBetMeta(left, right, metaData) {
+    let sum = left + right;
 
+    let leftData = (sum / left).toFixed(3);
+    let rightData = (sum / right).toFixed(3);
+
+    metaData.betMeta.left.returnRate = leftData;
+    metaData.betMeta.right.returnRate = rightData;
+
+    return { left: leftData, right: rightData };
+  }
   async function increaseNumber(key, target) {
     let i;
     for (i = 1; i < target + 1; i += 5) {
@@ -50,7 +66,7 @@
     let es = new EventSource(getApiPath() + '/events');
     es.onmessage = async (x) => {
       let jsonData = await JSON.parse(x.data); // Logs the message data
-      console.log(q);
+      // console.log(q);
       q.push(jsonData);
     };
   });
@@ -58,7 +74,7 @@
     while (true) {
       if (q.length != 0) {
         let jsonData = q[0];
-        console.log(jsonData);
+        // console.log(jsonData);
         betData.betLeft = jsonData.old;
         let difference = Math.abs(betData.betLeft - jsonData.new);
         betData.betLeftChange = difference * 1;
@@ -69,13 +85,13 @@
         const end = performance.now(); // Get the end time
         let timeDif = end - start;
         let makeupTime = 600;
-        console.log(timeDif);
+        // console.log(timeDif);
         if (timeDif > makeupTime) {
           timeDif = makeupTime;
         }
 
         let remainder = makeupTime - timeDif;
-        console.log(remainder);
+        // console.log(remainder);
         await sleep(remainder);
         showText = false;
         if (q.length == 1) {
@@ -90,8 +106,184 @@
   doTHing();
   //import { renderQR } from '@app/lib/generated/qr';
   // let x = renderQR('meow');
+  let showModal = false;
   let showText = false;
+  let betValue = 0;
+  let betMode = 'none';
+  let checkLeft = false;
+  let checkRight = false;
+  let agreed = false;
+  function change(on, option) {
+    if (on) {
+      if (option == 'right') {
+        checkLeft = false;
+        betMode = 'right';
+      } else if (option == 'left') {
+        checkRight = false;
+        betMode = 'left';
+      }
+    }
+    console.log(on, option);
+    if (!checkLeft && !checkRight) {
+      betMode = 'none';
+    }
+  }
+  let previewData = structuredClone(betData);
+
+  function mutatePreviewData(gems, concurrentData, betMode) {
+    console.log('Preview Data Mutation');
+    if (gems == 0 || betMode == 'none') {
+      previewData = structuredClone(concurrentData);
+      return;
+    }
+    let gemsNumber = Number(gems);
+    let result;
+    if (betMode == 'left') {
+      result = calculateBetMeta(
+        concurrentData.betLeft + gemsNumber,
+        concurrentData.betRight,
+        previewData,
+      );
+    } else if (betMode == 'right') {
+      result = calculateBetMeta(
+        concurrentData.betLeft,
+        concurrentData.betRight + gemsNumber,
+        previewData,
+      );
+    }
+    previewData.betMeta.left.returnRate = result.left;
+    previewData.betMeta.right.returnRate = result.right;
+  }
+  function hideDepositModal(modal) {
+    if (modal) {
+      depositModal = false;
+    }
+  }
+  $: change(checkLeft, 'left');
+  $: change(checkRight, 'right');
+  $: calculateBetMeta(betData.betLeft, betData.betRight, betData);
+  $: mutatePreviewData(betValue, betData, betMode, previewData);
+  $: hideDepositModal(showModal);
+  let showTooltip = false;
+  let tooltipx = 0;
+  let tooltipy = 0;
+  let toolTipText = '';
+  let depositModal = false;
+  function tooltip(element, str) {
+    let mouseLeft = false;
+    let attempt = 0;
+    element.addEventListener('mouseover', async (event) => {
+      mouseLeft = false;
+      showTooltip = false;
+      attempt += 1;
+      let currentAttempt = structuredClone(attempt);
+      await sleep(700);
+
+      if (showTooltip || mouseLeft) {
+        console.log('mouseleft', mouseLeft);
+        showTooltip = false;
+        return;
+      }
+      if (currentAttempt != attempt) {
+        return;
+      }
+      toolTipText = str;
+      showTooltip = true;
+    });
+
+    element.addEventListener('mouseleave', async () => {
+      showTooltip = false;
+    });
+
+    element.addEventListener('mouseout', async () => {
+      showTooltip = false;
+      mouseLeft = true;
+    });
+
+    element.addEventListener('mousemove', async (event) => {
+      tooltipy = event.clientY - 50;
+      tooltipx = event.clientX - 20;
+    });
+  }
+
+  let commentMeta = {
+    left: {
+      largestBetUser: '',
+    },
+    right: {
+      largestBetUser: '!!!',
+    },
+  };
+  onMount(async () => {
+    while (1) {
+      await sleep(2000);
+      commentMeta.left.largestBetUser = 'CumSex68';
+      await sleep(2000);
+      commentMeta.left.largestBetUser = 'Drabon';
+    }
+  });
 </script>
+
+<div
+  id="tooltip"
+  style="opacity : {showTooltip ? '1' : '0'}; top : {tooltipy}px; left : {tooltipx}px  "
+>
+  <p5>{toolTipText}</p5>
+</div>
+<ModalTest bind:showModal>
+  <div class="modal-container">
+    <h2>Confirm Bet</h2>
+    <div class="bet-selection">
+      <CheckBox bind:checked={checkLeft} checkBoxLabel="Name 1" />
+      <CheckBox bind:checked={checkRight} checkBoxLabel="Name 2" />
+    </div>
+    <div class="mid-break" />
+
+    <div id="total-box">
+      <p5>Total Placed: </p5>
+      <p5 id="coin-total">{betValue}</p5>
+    </div>
+    <div id="total-box">
+      <p5>Commission (3%): </p5>
+      <p5 id="coin-total">{Math.floor(betValue * 0.03)}</p5>
+    </div>
+    <div id="total-box">
+      <p3>Total on position: </p3>
+      <p3 id="coin-total">{Math.ceil(betValue * 0.97)}</p3>
+    </div>
+    <div style="margin-top: 30px;">
+      <InputNumber bind:value={betValue} min="1" max="100000" placeholder="Gems To Bet" />
+    </div>
+    {#if betMode != 'none'}
+      <div class="middle-data preview {betMode}">
+        <p4 id="coin-total">
+          {Math.ceil(betValue * 0.97)} -> {Math.ceil(
+            betValue * previewData.betMeta[betMode].returnRate,
+          )}</p4
+        >
+        <p4>1:{previewData.betMeta[betMode].returnRate}</p4>
+      </div>
+    {/if}
+    <div class="mid-break" style="margin : 30px;" />
+    <small>
+      "By clicking you confirm that your choice is __non changeable__. You can increase your
+      position, never decrease it. You cannot bet to multiple sides, either."
+    </small>
+    <CheckBox bind:checked={agreed} checkBoxLabel="I understand" />
+    {#if betValue > 2 && betMode != 'none' && agreed}
+      <button
+        on:click={() => {
+          depositModal = true;
+        }}
+        in:fly
+        id="submit">Submit</button
+      >
+      <ModalTest bind:showModal={depositModal}>
+        <Deposit />
+      </ModalTest>
+    {/if}
+  </div>
+</ModalTest>
 
 <div id="test-container">
   <div id="container">
@@ -105,7 +297,7 @@
           />
         </div>
       </div>
-      <div class="bet left">
+      <div use:tooltip={'The amount on the position for Name2'} class="bet left">
         {#if showText}
           <p6
             id="left-bump"
@@ -113,7 +305,7 @@
             out:fly>+{betData.betLeftChange}</p6
           >
         {/if}
-        <p6 class="bet-left-amount">
+        <p6 data-tooltip="Test" class="bet-left-amount">
           {betData.betLeft}
         </p6>
       </div>
@@ -133,35 +325,153 @@
     </div>
     <div id="middle">
       <div class="middle-data left">
-        <p4>100</p4>
-        <p4>1:1.25</p4>
-        <p4>2.0K</p4>
+        <p4 use:tooltip={'Users betting for Name1'}>{betData.betMeta.left.totalBetters}</p4>
+
+        <p4 use:tooltip={'Return ratio'}>1:{betData.betMeta.left.returnRate}</p4>
+        <p4 use:tooltip={'Largest bet on Name1'}>{betData.betMeta.left.maxBet}</p4>
       </div>
       <div class="middle-data right">
-        <p4>1.0K</p4>
-        <p4>1:4</p4>
-        <p4>100</p4>
+        <p4>{betData.betMeta.right.totalBetters}</p4>
+        <p4>1:{betData.betMeta.right.returnRate}</p4>
+        <p4>{betData.betMeta.right.maxBet}</p4>
       </div>
     </div>
     <div id="lower">
-      <button class="bet-button left">Bet On Left</button>
+      <button
+        on:click={() => {
+          previewData = betData;
+          checkLeft = true;
+          change(true, 'left');
+          showModal = true;
+        }}
+        class="bet-button left">Bet On Left</button
+      >
       <div id="timer">
         <p6>{test}</p6>
       </div>
-      <button class="bet-button right"> Bet On Right</button>
+      <button
+        on:click={() => {
+          previewData = betData;
+          checkRight = true;
+          change(true, 'right');
+          showModal = true;
+        }}
+        class="bet-button right"
+      >
+        Bet On Right</button
+      >
+    </div>
+    <div id="events-container">
+      <div class="events-log left">
+        {#key commentMeta.left.largestBetUser}
+          <div
+            use:tooltip={'Largest bet on name1'}
+            in:fly={{ x: -30, opacity: 0, delay: 300 }}
+            id="top-comment"
+          >
+            <p1>{commentMeta.left.largestBetUser}</p1>
+          </div>
+        {/key}
+        {#key commentMeta.left.largestBetUser}
+          <div
+            use:tooltip={'A big bet!'}
+            in:fly={{ x: -30, opacity: 0, delay: 300 }}
+            id="top-comment"
+          >
+            <p1>{commentMeta.left.largestBetUser}</p1>
+          </div>
+        {/key}
+        {#key commentMeta.left.largestBetUser}
+          <div
+            use:tooltip={'most recent bet'}
+            in:fly={{ x: -30, opacity: 0, delay: 300 }}
+            id="top-comment"
+          >
+            <p1>{commentMeta.left.largestBetUser}</p1>
+          </div>
+        {/key}
+      </div>
+
+      <div class="events-log right">
+        {#key commentMeta.left.largestBetUser}
+          <div
+            use:tooltip={'Largest bet on name1'}
+            in:fly={{ x: -30, opacity: 0, delay: 300 }}
+            id="top-comment"
+          >
+            <p1>{commentMeta.left.largestBetUser}</p1>
+          </div>
+        {/key}
+        {#key commentMeta.left.largestBetUser}
+          <div
+            use:tooltip={'A big bet!'}
+            in:fly={{ x: -30, opacity: 0, delay: 300 }}
+            id="top-comment"
+          >
+            <p1>{commentMeta.left.largestBetUser}</p1>
+          </div>
+        {/key}
+        {#key commentMeta.left.largestBetUser}
+          <div
+            use:tooltip={'most recent bet'}
+            in:fly={{ x: -30, opacity: 0, delay: 300 }}
+            id="top-comment"
+          >
+            <p1>{commentMeta.left.largestBetUser}</p1>
+          </div>
+        {/key}
+      </div>
     </div>
   </div>
 </div>
 
 <style>
+  @keyframes test {
+    0% {
+      width: 0%;
+    }
+    100% {
+      width: 100%;
+    }
+  }
+  .event-log.right {
+    margin-left: auto;
+  }
+  .events-log div * {
+    margin-top: auto;
+    margin-bottom: auto;
+    font-size: 1.9vw;
+  }
+  .events-log div {
+    border: 0.1vw solid black;
+    width: 100%;
+    height: 3vw;
+    display: flex;
+    justify-content: center;
+  }
+  .events-log {
+    margin-left: 0vw;
+    height: 100%;
+    width: 20%;
+    display: flex;
+    flex-direction: column;
+    gap: 0.8vw;
+  }
+  #events-container {
+    margin: 5vh;
+    height: 30vh;
+    border: 1px solid red;
+    display: flex;
+    justify-content: space-between;
+  }
   #test-container {
     overflow: hide;
-    width: 90vw;
-    height: 140vh;
+    width: 97vw;
+    height: 120vh;
   }
   #container {
     width: 100%;
-    height: 60vh;
+    min-height: 60vh;
     display: flex;
     justify-content: center;
     flex-direction: column;
@@ -260,6 +570,9 @@
   .middle-data.left p4 {
     border-bottom: 2px solid blue;
   }
+  .middle-data.preview {
+    margin-top: 50px;
+  }
   #lower {
     margin-top: 3vw;
     width: 100%;
@@ -291,23 +604,23 @@
   }
   .bet-button.left {
     --p: 100%;
-    --c: #00ffbb;
-    background: linear-gradient(to right, var(--c), var(--p), #00ddff);
+    background: linear-gradient(to right, #00ffbb, var(--p), #00ddff);
     margin-left: 5vw;
     background-position: left center;
     transition:
       --p 400ms,
       ease;
   }
-  .bet-button.left:hover {
-    --p: 0%;
-  }
-  .bet-button.left:active {
-    --c: #ffffff;
+  .bet-button:hover {
+    --p: 0% !important;
   }
   .bet-button.right {
-    background: linear-gradient(to left, #bb0022, 80%, red);
+    --p: 90%;
+    background: linear-gradient(to right, #e04f2f, var(--p), #ff2f3f);
     margin-right: 5vw;
+    transition:
+      --p 200ms,
+      ease;
   }
   #timer {
     height: 5vh;
@@ -318,8 +631,48 @@
     font-size: 2vw;
   }
   #left-bump {
-    background-image: linear-gradient(red, blue);
+    background-image: linear-gradient(to right, red, blue);
     color: transparent;
     background-clip: text;
+  }
+  .modal-container {
+    width: 40vw;
+    height: 70vh;
+    overflow-y: scroll;
+    padding: 20px;
+    margin: 10px;
+  }
+  .bet-selection {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+  }
+
+  #total-box {
+    margin-left: auto;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    min-width: 100px;
+    max-width: 250px;
+    font-family: monospace;
+    margin-right: 5px;
+    font-size: 15px;
+  }
+  #total-box p5 {
+    font-size: 10px;
+  }
+  #submit {
+    margin-top: 20px;
+    width: 100%;
+  }
+  #tooltip {
+    position: absolute;
+    padding: 0.5vw;
+    display: flexbox;
+    text-align: center;
+    background: black;
+    color: white;
+    opacity: 0;
   }
 </style>

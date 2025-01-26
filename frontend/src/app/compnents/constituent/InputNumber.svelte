@@ -8,10 +8,14 @@
       value = '';
     }
     let isDigit = /^[0-9]$/.test(event.key); // false
-    if (isDigit) {
-      let soonToBevalue = Number(value + event.key);
-      if (max >= soonToBevalue || value == '') {
-        value += event.key;
+    if (isDigit && 0 > max) {
+      value += event.key;
+    } else {
+      if (isDigit) {
+        let soonToBevalue = Number(value + event.key);
+        if (max >= soonToBevalue || value == '') {
+          value += event.key;
+        }
       }
     }
     event.preventDefault();
@@ -44,7 +48,7 @@
     display: flex;
     flex-direction: column;
     border: 1px solid black;
-    width: 50%;
+    width: 100%;
     height: 2rem;
     justify-content: center;
     text-align: left;

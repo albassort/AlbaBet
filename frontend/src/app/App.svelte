@@ -15,6 +15,7 @@
   import TOS from './compnents/TOS.svelte';
   import Deposit from './compnents/Deposit.svelte';
   import WithdrawalModal from './compnents/WithdrawalModal.svelte';
+  import Partners from './compnents/Partners.svelte';
   import Login from './compnents/Login.svelte';
   import Testing from './compnents/Testing.svelte';
   import { Li } from 'flowbite-svelte';
@@ -95,6 +96,7 @@
     '/TOS': TOS,
     '/ManageGems/': ManageGems,
     '/': Testing,
+    '/Partnerships': Partners,
   };
   window.addEventListener('popstate', (e) => {
     page.set(window.location.pathname);
@@ -279,7 +281,6 @@
     font-weight: bold;
   }
   #true-body {
-    width: 100%;
     margin-top: 5vh;
     min-height: 85vh;
 

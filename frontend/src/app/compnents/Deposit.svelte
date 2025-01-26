@@ -1,16 +1,18 @@
 <script lang="js">
-  //TODO: STYLE SHEET WORKS UP TO 220%. MAKE 300% COMPLIANT
+  import BTCButton from '@assets/BTCButton.png';
 
+  import ModalTest from './constituent/ModalTest.svelte';
   import InputText from './constituent/InputText.svelte';
   import InputNumber from './constituent/InputNumber.svelte';
   import CheckBox from './constituent/CheckBox.svelte';
   import BTC from '@assets/btc.png';
   import InputTextCriteria from './constituent/InputTextCriteria.svelte';
   import Copyable from './constituent/Copyable.svelte';
-  import { callAPI, callAPIPost } from '@app/lib/consts';
+  import { callAPI, callAPIPost, sleep } from '@app/lib/consts';
   import QrCode from 'svelte-qrcode';
   import { onMount } from 'svelte';
   import { fly, fade, scale } from 'svelte/transition';
+  import qrcodeSvg from '@qrcode/svg';
   let amount = 0;
   ('Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHBpcmVzQnkiOjE3Mzc1Nzc4OTQsInRpbWVJc3N1ZWQiOjE3MzY5NzMwOTQsInVzZXJOYW1lIjoiQWxiYXNzb3J0IiwiZGlzcGxheU5hbWUiOiJMT0xFQUxCQSIsImR1cmF0aW9uIjo2MDQ4MDB9.uUj8yy6imCMGG8uj-hei15Lgqa2fkXD-B5gS0I5KApc');
   /*
@@ -28,6 +30,7 @@
 */
   export let popup;
   let currentRequest = null;
+  let svg = '';
   async function makeDepositRequest() {
     let response = await callAPIPost(
       'deposit',
@@ -37,40 +40,124 @@
       },
       popup,
     );
+
+    svg = qrcodeSvg(response.body.address);
+    console.log(svg);
     currentRequest = response;
+    await sleep(1000);
+    let outterinner = document.querySelectorAll('#qr path');
+    console.log(outterinner);
+    outterinner[0].classList.add('glowOuter');
+    outterinner[1].classList.add('glowInner');
+    await sleep(500);
+    outterinner[0].classList.remove('glowOuter');
+    outterinner[1].classList.remove('glowInner');
   }
+
+  let btcstr = '--';
+  function btcStrinify(amount) {
+    console.log(amount);
+    if (amount === undefined || amount == 0) {
+      btcstr = '--';
+    } else {
+      btcstr = String(amount * 567) + ' BTC/SAT';
+    }
+  }
+  $: btcStrinify(amount);
 </script>
 
 <div id="container">
-  <b>Create New Deposit Request:</b>
-  <label>Deposit Method</label>
-  <select> <option>BTC</option></select>
-  <InputNumber bind:value={amount} min={200} max={4000000} placeholder="Gem Amount" />
-  <small>This is equal to {amount * 567} SAT</small>
-  <div id="qr-container">
-    {#if currentRequest != null}
-      <div id="qr">
-        <QrCode value={currentRequest.body.address} />
-      </div>
-      <Copyable text={currentRequest.body.address} />
-      <small
-        >^ Deposit {currentRequest.body.amountBTC} BTC to the wallet above in order to recieve {amount}
-        gems!</small
-      >
+  <div id="top">
+    <h4>Purchase Gems</h4>
+    <p4>Amount To Purchase: {amount} gems</p4>
+    <div id="total-box">
+      <p5>Total: </p5>
+      <p5 id="coin-total">{btcstr}</p5>
+    </div>
+    <div class="mid-break" />
+    <div id="payment-button">
+      <button id="BTC-Button">
+        <img alt="BTCBUTTON" src={BTCButton} />
+      </button>
+    </div>
+    <div class="mid-break" />
+    <InputNumber bind:value={amount} min={200} max={4000000} placeholder="Gem Amount" />
+    <small>This is equal to {amount * 567} SAT</small>
+  </div>
+
+  <div id="qr">
+    {#if svg !== undefined}
+      {@html svg}
     {/if}
   </div>
-  <button on:click={makeDepositRequest}>Create Withdrawal Request</button>
+  <div id="submit">
+    {#if currentRequest != null}
+      <div id="copy">
+        <Copyable text={currentRequest.body.address} />
+      </div>
+      <p3
+        >^ Deposit {currentRequest.body.amountBTC} BTC to the wallet above in order to recieve {amount}
+        gems!</p3
+      >
+    {/if}
+
+    <button on:click={makeDepositRequest}>Create Withdrawal Request</button>
+  </div>
   <div class="mid-break" />
 </div>
 
 <style>
+  #BTC-Button {
+    all: initial;
+    background-color: #f7931a;
+    height: 50px;
+    display: flex;
+    justify-content: center;
+  }
+  #BTC-Button:hover {
+    background-color: #f09010;
+  }
+
+  #payment-button *:hover {
+    cursor: grab;
+  }
+  #payment-button {
+    display: grid;
+    align-content: center;
+    height: 50px;
+    grid-template-columns: 1fr 1fr 1fr 1fr;
+  }
+  #total-box {
+    margin-left: auto;
+    display: flex;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    min-width: 235px;
+    font-family: monospace;
+    margin-right: 5px;
+    font-size: 15px;
+  }
+  #coin-total {
+  }
+  #top {
+    display: flex;
+    text-align: left;
+    flex-direction: column;
+  }
+  #top h4 {
+    margin-top: 0px;
+    font-size: 25px;
+    margin-bottom: 10px;
+  }
   #container {
+    padding: 10px;
+    padding-top: 20px;
     height: 75vh;
-    width: 40vw;
+    width: 85vw;
     gap: 10px;
     display: block;
     flex-direction: column;
-    padding-top: 5%;
     justify-items: center;
     text-align: center;
     padding-bottom: 2px;
@@ -78,9 +165,8 @@
   }
   #qr {
     display: flex;
-    min-height: 40px;
-    height: 30vh;
-    width: 130px;
+    height: 300px;
+    width: 250px;
     justify-content: center;
     margin-left: auto;
     margin-right: auto;
@@ -90,8 +176,36 @@
     align-items: center;
     flex-direction: column;
     height: 40vh;
+    display: block;
+    flex-direction: column;
   }
   button {
     all: ini;
+  }
+  #submit {
+    display: flex;
+    flex-direction: column;
+    text-align: center;
+    justify-content: center;
+    align-content: center;
+    gap: 0.5vw;
+  }
+  #submit * {
+    margin-left: auto;
+    margin-right: auto;
+    width: 50%;
+  }
+  :global(copyable) {
+    width: 50%;
+  }
+  :global(path) {
+    transition: fill, 800ms;
+  }
+  :global(#qr path.glowOuter) {
+    fill: #f7931a;
+  }
+
+  :global(#qr path.glowInner) {
+    stroke: #ffffff;
   }
 </style>
