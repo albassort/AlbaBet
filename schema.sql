@@ -29,14 +29,17 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
-
 create table profiling.GeneralProfile(
     RowId serial primary key,
     BlockName varchar(64) not null,
     TimeStart timestamp not null default UTC(),
     Params JSON,
     TimeEnd timestamp,
-    successful bool default false
+    successful bool default false,
+    DiscordMessageSent bool not null,
+    DiscordMessage text,
+    DiscordChannel decimal,
+    constraint MCheck check ((DiscordMessageSent = false and DiscordMessage is null) or (DiscordMessageSent = true and DiscordMessage is not null) )
 );
 
 

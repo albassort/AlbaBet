@@ -14,7 +14,7 @@ import std/base64
 import sequtils
 import sugar
 import times
-import ../lib/[postgresssy,cryptography,cheaporm]
+import ../lib/[postgresssy,cryptography,cheaporm, groupby]
 import ../btc/src/NimBTC
 import zstd/compress
 import db_connector/db_postgres
@@ -28,6 +28,7 @@ import std/nativesockets
 import nimPGP
 import nimcrypto
 import random
+import taskman
 import ../discord/discordapi
 randomize()
 type
@@ -148,8 +149,8 @@ type
     name : string
     IsActive : bool
 
-var keepAliveChannel = createShared(Channel[KeepAlivePacket], sizeOf(KeepAlivePacket))
-keepAliveChannel[].open()
+var keepAliveChannel : Channel[KeepAlivePacket]
+keepAliveChannel.open()
 
 
 
@@ -642,7 +643,7 @@ proc getUserData(a : Request, b : ApiData) =
   message.packetType = SendMessageToUser
   message.userRowId = verifiedUser.userRowId
   message.message = "Someone just requested your data!"
-  keepAliveChannel[].send(message)
+  keepAliveChannel.send(message)
 
   respondJson(a,b, true, response[])
 
@@ -696,14 +697,6 @@ proc makeBet(a : Request, b : ApiData) =
   respondJson(a,b, true, betResponse)
 
 
-
-#[
-let test = (%*{
-  "name" : "LOLE",
-  "withdrawalMethod": "BTC",
-  "address" : "123"
-}).to(NewWithdrawalTarget)
-]#
 proc initOrIncl[A,B](key : A, a : B, b : var TableRef[A, HashSet[B]]) =
   if b.hasKey(key):
     b[key].incl(a)
@@ -746,7 +739,7 @@ proc purgeClosedUUIDs(
   for uuid in deadUuids:
     removeUUIDFromCache(uuid, paths, userIds, tokens)
 
-proc manageKeepAliveConnections(a : ptr Channel[KeepAlivePacket])  {.gcsafe, thread.}=
+proc manageKeepAliveConnections()  {.gcsafe, thread.}=
   var sleepInterval = 5
   var numOfConnections = 0
   var openConnections = newTable[Uuid, Request]()
@@ -755,15 +748,15 @@ proc manageKeepAliveConnections(a : ptr Channel[KeepAlivePacket])  {.gcsafe, thr
   var endPointToRequest = newTable[string, HashSet[Uuid]]()
   let b = init()
   while true:
-    let request = a[].tryRecv()
+    let request = keepAliveChannel.tryRecv()
     if not request.dataAvailable:
       sleep sleepInterval*4
       continue
     var requests = @[request.msg]
-    let messages = a[].peek
+    let messages = keepAliveChannel.peek
     if messages != 0:
       for x in 1 .. messages:
-        let recv = a[].tryRecv()
+        let recv = keepAliveChannel.tryRecv()
         if recv.dataAvailable:
           requests.add(recv.msg)
 
@@ -834,11 +827,75 @@ proc meow() =
     old = new
     let packet = KeepAlivePacket(message: toJson obj, packetType: SendMEssageToAll)
     echo obj
-    keepAliveChannel[].send(packet)
+    keepAliveChannel.send(packet)
     sleep 1000
-var t : Thread[ptr Channel[KeepAlivePacket]]
+
+proc scheduledTasks() =
+  let b = init()
+
+  let tasks = newScheduler()
+  tasks.every(cron(x/5, x, x, x, x)) do ():
+    let rows = fastRowsTyped[UserDepositEvent](b.db, sql"""
+      select * from private.UserDepositEvent where finished = false
+    """).toSeq().map(x=>x.get())
+
+    if rows.len == 0:
+      return
+
+    let t1 = now().utc()
+    var results : seq[(int, QBetExceptions)]
+    var good : HashSet[int]
+    var totalGems : uint64 = 0
+    var totalAwarded : uint64 = 0
+    var totalPending : uint64 = 0
+    var totalExpired : uint64 = 0
+
+    var totalRequests = rows.len
+    var failedCount = 0
+    var succeededCount = 0
+    var errors : Table[string, seq[int]]
+    for row in rows:
+      totalGems += row.resultGems
+      let judge = validateDeposits(b.cryptoClients.btc, b.db, row)
+      if judge.isOk():
+          succeededCount+=1
+          totalAwarded += row.resultGems
+          good.incl(row.rowId)
+      else:
+        let error = judge.error()
+        results.add((row.rowid, error))
+        failedCount+=1
+        totalPending += row.resultGems
+        if error == DepositTimeOut:
+          totalExpired+=1
+
+    errors = results.groupBy(x=> $x[1], x=> x[0])
+
+    let over = now().utc().toTime()
+
+    let jsonData = %* {
+      "bad" : bad,
+    "good" : good.toSeq(),
+      "totalGems" : totalGems,
+      "totalWarded" : totalAwarded,
+      "totalPending" : totalPending,
+      "totalExpired" : totalExpired,
+      "totalRequests" : totalRequests,
+      "failedCount" : failedCount,
+      "succeededCount" : succeededCount
+    }
+
+    insertProfile(b.db, "Judge Deposits Job", t1, true, true, ("", uint64 0), over, jsonData)
+
+  tasks.every(cron(0, x/1, x, x, x)) do ():
+
+    let databaseDump = "pg_dump -d qbet -U new_user | openssl enc -aes-256-cbc -pass pass:test -pbkdf2 -in /dev/stdin -out file.enc"
+  tasks.start()
+
+
+var t : Thread[void]
 var t2 : Thread[void]
-createThread(t, manageKeepAliveConnections, keepAliveChannel)
+createThread(t, manageKeepAliveConnections)
 createThread(t2, meow)
 
 var paths : Table[string, proc(a: Request, b: ApiData){.gcsafe.}]
@@ -906,6 +963,6 @@ while true:
       var requestShared = createShared(Request, sizeof(Request))
       requestShared[] = req
       message[].request = requestShared
-      keepAliveChannel[].send(message[])
+      keepAliveChannel.send(message[])
     else:
       dispatch(req, handler)

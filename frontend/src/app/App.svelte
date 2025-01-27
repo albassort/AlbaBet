@@ -4,7 +4,15 @@
   import Router from './compnents/Router.svelte';
   import { user, scroll, cacheData, page } from './lib/store';
   import A from './compnents/constituent/A.svelte';
-  import { callAPI, callAPIGet, getApiPath, logOut, openEventSource, sleep } from './lib/consts';
+  import {
+    callAPI,
+    callAPIGet,
+    getApiPath,
+    logOut,
+    openEventSource,
+    sleep,
+    style,
+  } from './lib/consts';
   import logo from '@assets/logo.png';
   import { backOut } from 'svelte/easing';
   import { derived, get, writable, readable, readonly } from 'svelte/store';
@@ -48,6 +56,9 @@
   let disableScroll = true;
   $: hide_window(disableScroll);
   onMount(async () => {
+    Object.entries(style).forEach((x) => {
+      document.documentElement.style.setProperty(`--${x[0]}`, x[1]);
+    });
     console.log('set');
     let cache = localStorage.getItem('cache');
     if (cache !== 'undefined' && cache != 'null') {

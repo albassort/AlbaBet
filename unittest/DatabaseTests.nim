@@ -155,7 +155,7 @@ suite "Database":
 
       withdrawalEvents.add(withdrawal.get())
 
-    echo judgeGroupWithdrawal(clients.btc, db)
+    echo validateGroupWithdrawalBTC(clients.btc, db)
     let amounts = collect(for x in addressesGroup: getreceivedbyaddress(client, x).resultObject.getFloat())
     sleep 5
     for x in amounts:

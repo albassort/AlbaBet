@@ -28,6 +28,7 @@ type
     isAdminProtected* : bool
     pgpPubKey* : Option[string]
     SpecialRoles* : seq[string]
+
   UserDepositEvent* = object
     rowId* : int
     userRowId* : int
@@ -80,6 +81,16 @@ type
     totalOnBet : int
     choiceIndex : int
     accountsBetting : int
+  GeneralProfile* = object
+    rowid*: int64
+    blockname*: string
+    timestart*: DateTime
+    params*: Option[JsonNode]
+    timeend*: Option[DateTime]
+    successful*: Option[bool]
+    discordmessagesent*: bool
+    discordmessage*: Option[string]
+    discordchannel*: Option[float64]
   DbExceptions* = enum
     UserNotFound,
     InsufficientFunds,
@@ -161,9 +172,24 @@ values (?,?,
     NULLIF(?, -1),
     NULLIF(?, '')
 ) returning RowId;
+"""
 
+const insertGeneralProfile = sql"""
+insert into Profiling.GeneralProfile(
+    BlockName, TimeStart,
+    Params, TimeEnd,
+    Successful, DiscordMessageSent,
+    DiscordMessage, DiscordChannel
+) VALUES
+(
+?, to_timestamp(?) AT TIME ZONE 'UTC',
+NULLIF(?, '{}'::jsonb), to_timestamp(?) AT TIME ZONE 'UTC',
+?, ?,
+NULLIF(?, ''), NULLIF(?, 0)
+)
 
 """
+
 const withdrawlEventSingle = sql"""insert into
   private.UserWithdrawalEvent(
   UserRowId, WithdrawalTarget, TotalGems, GroupingStratagy, ConfTarget, PriceUsdATOTS)
@@ -416,3 +442,35 @@ proc estimateReturn*(db : DbConn, gems : uint, matchIndex, choiceIndex : uint) :
   echo meta.returnRate
   let boosted = float(gems)*meta.returnRate
   return int(boosted)
+
+proc insertProfile*(db : DbConn, blockName : string, timeStart : DateTime, successful, discordMessageSent : bool,
+
+  discordData = ("", uint64(0)), timeEnd = fromUnix(0), jsonParams = newJNull()) =
+
+  let jsonData =
+    if jsonParams == newJNull():
+      "{}"
+    else:
+      $jsonParams
+
+  let timeEndedStr =
+    if timeEnd.toUnix() == 0:
+      "-1"
+    else:
+      $timeEnd.toUnix()
+
+  let startTime = uint64(timeStart.utc().toUnix())
+
+
+  db.exec(insertGeneralProfile,
+    blockName, startTime,
+    jsonData, timeEndedStr,
+    successful, discordMessageSent,
+    discordData[0], discordData[1])
+
+  echo "!"
+  #db.exec(insertGeneralProfile)
+
+when isMainModule:
+  let db = makeNewDbConn()
+  insertProfile(db, "TestBlock", now(), true, false)

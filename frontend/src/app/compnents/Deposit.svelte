@@ -13,7 +13,7 @@
   import { onMount } from 'svelte';
   import { fly, fade, scale } from 'svelte/transition';
   import qrcodeSvg from '@qrcode/svg';
-  let amount = 0;
+  let amount = 200;
   ('Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHBpcmVzQnkiOjE3Mzc1Nzc4OTQsInRpbWVJc3N1ZWQiOjE3MzY5NzMwOTQsInVzZXJOYW1lIjoiQWxiYXNzb3J0IiwiZGlzcGxheU5hbWUiOiJMT0xFQUxCQSIsImR1cmF0aW9uIjo2MDQ4MDB9.uUj8yy6imCMGG8uj-hei15Lgqa2fkXD-B5gS0I5KApc');
   /*
   let svg = '';
@@ -68,11 +68,13 @@
 
 <div id="container">
   <div id="top">
-    <h4>Purchase Gems</h4>
-    <p4>Amount To Purchase: {amount} gems</p4>
-    <div id="total-box">
-      <p5>Total: </p5>
-      <p5 id="coin-total">{btcstr}</p5>
+    <div id="top-box">
+      <h4>Purchase Gems</h4>
+      <p4>Amount To Purchase: {amount} gems</p4>
+      <div id="total-box">
+        <p5>Total: </p5>
+        <p5 id="coin-total">{btcstr}</p5>
+      </div>
     </div>
     <div class="mid-break" />
     <div id="payment-button">
@@ -81,32 +83,43 @@
       </button>
     </div>
     <div class="mid-break" />
-    <InputNumber bind:value={amount} min={200} max={4000000} placeholder="Gem Amount" />
-    <small>This is equal to {amount * 567} SAT</small>
-  </div>
+    <div id="lower">
+      <InputNumber bind:value={amount} min={200} max={4000000} placeholder="Gem Amount" />
+      <small>This is equal to {amount * 567} SAT</small>
 
-  <div id="qr">
-    {#if svg !== undefined}
-      {@html svg}
-    {/if}
-  </div>
-  <div id="submit">
-    {#if currentRequest != null}
-      <div id="copy">
-        <Copyable text={currentRequest.body.address} />
+      <div id="qr">
+        {#if svg !== undefined}
+          {@html svg}
+        {/if}
       </div>
-      <p3
-        >^ Deposit {currentRequest.body.amountBTC} BTC to the wallet above in order to recieve {amount}
-        gems!</p3
-      >
-    {/if}
+      <div id="submit">
+        {#if currentRequest != null}
+          <div id="copy">
+            <Copyable text={currentRequest.body.address} />
+          </div>
+          <p3
+            >^ Deposit {currentRequest.body.amountBTC} BTC to the wallet above in order to recieve {amount}
+            gems!</p3
+          >
+        {/if}
 
-    <button on:click={makeDepositRequest}>Create Withdrawal Request</button>
+        <button on:click={makeDepositRequest}>Create Withdrawal Request</button>
+      </div>
+      <div class="mid-break" />
+    </div>
   </div>
-  <div class="mid-break" />
 </div>
 
 <style>
+  * {
+    color: white;
+  }
+  #lower {
+    background-color: var(--BackTone1) !important;
+  }
+  #top-box {
+    background-color: var(--BackTone0);
+  }
   #BTC-Button {
     all: initial;
     background-color: #f7931a;
@@ -153,7 +166,7 @@
   #container {
     padding: 10px;
     padding-top: 20px;
-    height: 75vh;
+    max-height: 75vh;
     width: 85vw;
     gap: 10px;
     display: block;
@@ -162,6 +175,9 @@
     text-align: center;
     padding-bottom: 2px;
     overflow: scroll;
+    background-color: var(--BackTone0);
+    padding-bottom: 20px;
+    border: 3px solid var(--BorderToneDark);
   }
   #qr {
     display: flex;

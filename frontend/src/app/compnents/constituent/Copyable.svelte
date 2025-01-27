@@ -29,7 +29,7 @@
     {#if showCopy}
       <FileCopyAltSolid />
     {:else}
-      <CheckOutline color="green" />
+      <CheckOutline color="var(--GreenTone1)" />
     {/if}
   </div>
   <br />
@@ -54,8 +54,9 @@
   }
   #container {
     all: initial;
+    color: var(--TextColor);
     height: 20px;
-    background-color: #dbdbdb;
+    background-color: var(--HighlightTone2);
     overflow-x: hidden;
     overflow-y: hidden;
 
@@ -63,5 +64,8 @@
   }
   #container:hover {
     cursor: grabbing;
+  }
+  copyable {
+    font-size: 0.9rem;
   }
 </style>

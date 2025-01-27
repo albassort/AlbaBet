@@ -17,6 +17,7 @@ import std/monotimes
 import std/enumutils
 import sets
 import jwt
+import lib/groupby
 
 type
   QBetExceptions* = enum
@@ -56,14 +57,12 @@ template NoExceptionRaise(a : untyped) =
 template timeit*(text : string, a : untyped) =
   let t1 = getMonoTime()
   a
-  echo (text, getMonoTime()-t1)
 
 
 proc formatForPostgres(a : DateTime) : string =
   return a.format("yyyy-MM-dd HH:mm:ss.ffffff")
 
 proc convertGemsToBTC(db : DbConn, gems : int) : float =
-    echo getGemConversionRate(db)
     return getGemConversionRate(db)*float(gems)
 
 proc btcDiv(btcVal, divisor : float) : float =
@@ -85,7 +84,6 @@ const userNameSearch = sql"select * from private.Users where UserName = ?"
 
 proc signUp*(db : DbConn, userName, displayName, password, email : string, isAdmin = false, pgpKey = "") : Result[User, QBetExceptions] =
   if 3 >= displayName.len  or displayName.len >= 26:
-    echo (displayName, displayName.len)
     return err DisplayWrongSize
   if 8 >= password.len or password.len >= 128:
     return err PasswordCannotBePublic
@@ -135,7 +133,6 @@ proc createDepositInteraction*(clients : CryptoClients, db : DbConn, withdrawalM
 proc validateDeposits*(client : BTCClient, db : DbConn, a : UserDepositEvent) : Result[int, QBetExceptions] {.gcsafe.} =
   let currentTime = now().utc
   let hours = initDuration(hours = 2)
-  echo(currentTime, a.timeStarted+hours)
   if currentTime > a.timeStarted+hours:
     discard judgeDeposit(db, true, true, a.rowid)
     return err(DepositTimeOut)
@@ -149,7 +146,6 @@ proc validateDeposits*(client : BTCClient, db : DbConn, a : UserDepositEvent) : 
   let amountDeposited = addressFound.resultObject.getFloat()
 
   if a.depositAmount > amountDeposited:
-    echo (a.depositAmount, amountDeposited)
     return err NotFundedEnough
 
   let depositJudge = judgeDeposit(db, true, false, a.rowid)
@@ -158,18 +154,64 @@ proc validateDeposits*(client : BTCClient, db : DbConn, a : UserDepositEvent) : 
 
   let balanceChange = commitBalanceChange(db, a.userRowId, a.resultGems, depositRowId = a.rowId)
   if balanceChange.isErr():
-      echo judgeDeposit(db, false, false, a.rowid)
       return err FailedToChangeBalance
   else:
     return ok(balanceChange.get())
 
-proc judgeAllDeposits*(client : BTCClient, db : DbConn) {.gcsafe.} =
-  let rows = fastRowsTyped[UserDepositEvent](db, sql"Select * from private.UserDepositEvent where finished = false").toSeq()
-  for row in rows:
-    ## TODO: IMPLEMENT BACKGROUND ERROR HANDLER
-    if row.isSome():
-      echo validateDeposits(client, db, row.get())
+proc judgeAllDeposits*(client : BTCClient, db : DbConn) : HashSet[int] {.discardable, gcsafe.} =
+  let rows = fastRowsTyped[UserDepositEvent](db, sql"""
+    select * from private.UserDepositEvent where finished = false
+  """).toSeq().map(x=>x.get())
 
+  if rows.len == 0:
+    return
+
+  let t1 = now().utc()
+  var results : seq[(int, QBetExceptions)]
+  var good : HashSet[int]
+  var totalGems : uint64 = 0
+  var totalAwarded : uint64 = 0
+  var totalPending : uint64 = 0
+  var totalExpired : uint64 = 0
+
+  var totalRequests = rows.len
+  var failedCount = 0
+  var succeededCount = 0
+  var errors : Table[string, seq[int]]
+  for row in rows:
+    totalGems += row.resultGems
+    let judge = validateDeposits(client, db, row)
+    if judge.isOk():
+        succeededCount+=1
+        totalAwarded += row.resultGems
+        good.incl(row.rowId)
+    else:
+      let error = judge.error()
+      results.add((row.rowid, error))
+      failedCount+=1
+      totalPending += row.resultGems
+      if error == DepositTimeOut:
+        totalExpired+=1
+
+  errors = results.groupBy(x=> $x[1], x=> x[0])
+
+  let over = now().utc().toTime()
+
+  let jsonData = %* {
+    "bad" : errors,
+    "good" : good.toSeq(),
+    "totalGems" : totalGems,
+    "totalWarded" : totalAwarded,
+    "totalPending" : totalPending,
+    "totalExpired" : totalExpired,
+    "totalRequests" : totalRequests,
+    "failedCount" : failedCount,
+    "succeededCount" : succeededCount
+  }
+
+  insertProfile(db, "Judge Deposits Job", t1, true, false, ("", uint64 0), over, jsonData)
+
+  return good
 proc createWithdrawalInteraction*(db : DbConn, userRowId : int, target : int, gems : uint, depositType = NotCrypto ) : Result[UserWithdrawalEvent, QBetExceptions] =
   let gems = int(gems)
   let targetValidate = getRowTyped[WithdrawalTargets](db, sql"select * from private.WithdrawalTargets where rowid = ? and userRowId = ? and IsActive = true ", target, userRowId)
@@ -198,7 +240,8 @@ proc createWithdrawalInteraction*(db : DbConn, userRowId : int, target : int, ge
   discard commitBalanceChange(db, userRowId, gems * -1, withdrawalRowId = withdrawalEvent.rowId)
   ok withdrawalEvent
 
-proc sendBTC*(db : DbConn, client : BTCClient, outputs : Table[string, float],  confTargets : uint, feeResult : var float) : Result[(int), QBetExceptions]  =
+proc sendBTC*(db : DbConn, client : BTCClient, outputs : Table[string, float],  confTargets : uint, feeResult : var float) : Result[(int), QBetExceptions]  {.gcsafe.} =
+
   let rawTransaction = createTransaction(client, outputs, confTargets)
 
   if rawTransaction.isErr():
@@ -210,13 +253,11 @@ proc sendBTC*(db : DbConn, client : BTCClient, outputs : Table[string, float],  
 
   let signed = signRawTransactionWithWallet(client, hex)
   if signed.errorCode != RpcNoError:
-    echo signed
     return err TransactionTriedToSend
 
   let signedHex = signed.resultObject["hex"].getStr()
   let outputTransaction = sendRawTransaction(client, signedHex)
   if outputTransaction.errorCode != RpcNoError:
-    echo outputTransaction
     return err TransactionTriedToSend
 
   let decodedTransaction = decoderawtransaction(client, signedHex).resultObject
@@ -242,7 +283,6 @@ proc validateSingleWithdrawal*(clients : CryptoClients, db : DbConn, a : UserWit
     return err UnsupportedWithdrawalMethod
 
   if a.confTargets.isNone():
-    echo a
     return err(MissingConfTarget)
 
 
@@ -282,7 +322,7 @@ proc validateSingleWithdrawal*(clients : CryptoClients, db : DbConn, a : UserWit
       return err(WithdrawalMethodNotSupported)
   ok()
 
-proc judgeGroupWithdrawal*(client : BTCClient, db : DbConn)  : Result[void, QBetExceptions] {.gcsafe.} =
+proc validateGroupWithdrawalBTC*(client : BTCClient, db : DbConn)  : Result[void, QBetExceptions] {.gcsafe.} =
   let rows = db.getAllRows(sql"""
     SELECT uwe.rowid,
             wt.cryptoaddress,
@@ -296,15 +336,17 @@ proc judgeGroupWithdrawal*(client : BTCClient, db : DbConn)  : Result[void, QBet
                 AND uwe.isactive = true
                 AND groupingstratagy = 'group'
                 AND wt.type = 'BTC'
-        LIMIT  20;
       """).map(x=> (parseInt x[0], x[1], parseInt x[2], parseFloat x[3], x[4] ))
-  var outputs : Table[string, float]
 
+  var outputs : Table[string, float]
   for row in rows:
     let address = row[1]
     let gems = row[2]
     let btcValue = convertGemsToBTC(db, gems)
-    outputs[address] = btcValue
+    if address in outputs:
+      outputs[address] += btcValue
+    else:
+      outputs[address] = btcValue
 
   var feeResult = 0.0
   let transId = sendBTC(db, client, outputs, uint 6, feeResult)
@@ -318,7 +360,6 @@ proc judgeGroupWithdrawal*(client : BTCClient, db : DbConn)  : Result[void, QBet
   let transIdValid = transId.get()
   let btcPrice = getLatestCoinPrice(db, "BTC")
   for row in rows:
-    echo "OUTGOING"
     let rowid = row[0]
     let address = row[1]
     let oldPrice = row[3]
@@ -327,7 +368,6 @@ proc judgeGroupWithdrawal*(client : BTCClient, db : DbConn)  : Result[void, QBet
     let stateChange = setWithdrawalState(db, rowid, true, true)
     let trans = insertOutputTransactionCrypto(db, rowid, transIdValid, "BTC", btcPrice, withdrawAmount, withdrawAmount*oldPrice, feeResult)
     if trans.isErr():
-      echo "ERROR!!!"
       return err FailedToInsertOutgoing
 
   return ok()
@@ -348,7 +388,6 @@ proc validateLogin*(db : DbConn, userName, email, password : string, aesKey = ge
   if user.isNone():
     return err(UserNotFound)
   let existingUser = user.get()
-  echo (existingUser.email, email)
   if existingUser.email != email:
     return err(EmailDoesNotMatch)
   let userPassword = decryptPassword(existingUser, aesKey)

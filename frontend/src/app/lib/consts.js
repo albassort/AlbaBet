@@ -3,6 +3,23 @@ let api = 'http://localhost:7070';
 import { cacheData, user, page } from './store.js';
 import { get, writable } from 'svelte/store';
 
+let styles = {
+  main: {
+    BackTone0: '#000720',
+    BackTone1: '#0C1C3F',
+    HighlightTone1: '#3A3E50',
+    BackTone2: '#1F2B46',
+    BackTone3: '#273F6C',
+    HighlightTone2: '#384F7D',
+    SpacerTone: '#051D4A',
+    BorderToneDark: '#000000',
+    TextColor: '#FFFFFF',
+    GreenTone1: '#00FF00',
+  },
+};
+
+export let style = styles.main;
+
 export function openEventSource(path) {
   return new EventSource(api + 'path');
 }

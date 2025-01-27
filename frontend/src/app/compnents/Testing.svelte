@@ -202,14 +202,14 @@
 
     element.addEventListener('mousemove', async (event) => {
       console.log(event);
-      tooltipy = event.y - 50;
-      tooltipx = event.x - 20;
+      tooltipy = event.clientY - 50;
+      tooltipx = event.clientX - 20;
     });
   }
 
   let commentMeta = {
     left: {
-      largestBetUser: '123456',
+      largestBetUser: '12345678912345678912345',
     },
     right: {
       largestBetUser: '!!1234!',
@@ -366,32 +366,46 @@
       <div class="events-log left">
         {#key commentMeta.left.largestBetUser}
           <div
+            class="wrapper"
             use:tooltip={'Largest bet on name1'}
             in:fly={{ x: -30, opacity: 0, delay: 300 }}
             id="top-comment"
           >
             <p4>Largest bet:</p4>
-            <p1>{commentMeta.left.largestBetUser}</p1>
+
+            <div class="event-gems">
+              <p3>{commentMeta.left.largestBetUser}</p3>
+              <p3>6000000000000000000 gems</p3>
+            </div>
           </div>
         {/key}
         {#key commentMeta.left.largestBetUser}
           <div
+            class="wrapper"
             use:tooltip={'A big bet!'}
             in:fly={{ x: -30, opacity: 0, delay: 300 }}
             id="top-comment"
           >
             <p4>Featured bet:</p4>
-            <p1>{commentMeta.left.largestBetUser}</p1>
+
+            <div class="event-gems">
+              <p3>{commentMeta.left.largestBetUser}</p3>
+              <p3>6000 gems</p3>
+            </div>
           </div>
         {/key}
         {#key commentMeta.left.largestBetUser}
           <div
+            class="wrapper"
             use:tooltip={'most recent bet'}
             in:fly={{ x: -30, opacity: 0, delay: 300 }}
             id="top-comment"
           >
             <p4>Most Recent Bet:</p4>
-            <p1>{commentMeta.left.largestBetUser}</p1>
+            <div class="event-gems">
+              <p3>{commentMeta.left.largestBetUser}</p3>
+              <p3>6000 gems</p3>
+            </div>
           </div>
         {/key}
       </div>
@@ -441,37 +455,46 @@
       width: 100%;
     }
   }
+  .event-gems * {
+    margin-bottom: auto;
+    margin-top: auto;
+    font-family: monospace;
+    font-size: 1.3vw;
+  }
+  .event-gems {
+    display: flex;
+    flex-direction: row;
+    justify-content: space-between;
+    margin: 1vw;
+    gap: 1vw;
+    text-overflow: ellipsis;
+    overflow-x: scroll;
+  }
   .event-log.right {
     margin-left: auto;
   }
 
-  .events-log div p4 {
-    margin-top: auto;
-    margin-bottom: auto;
-    font-size: 1.1vw;
+  .wrapper p4 {
+    margin: auto;
+    font-size: 0.9vw;
   }
-  .events-log div p1 {
-    margin-top: auto;
-    margin-bottom: auto;
-    font-size: 1.7vw;
+
+  .wrapper {
+    display: flex;
+    justify-content: center;
   }
-  .events-log div p1,
-  .events-log div p4 {
-    margin-left: auto;
-    margin-right: auto;
-  }
-  .events-log div {
+  .events-log div.wrapper {
     border: 0.1vw solid black;
     flex-direction: column;
     width: 100%;
-    height: 4vw;
+    height: 4.5vw;
     display: flex;
     justify-content: center;
   }
   .events-log {
     margin-left: 0vw;
     height: 100%;
-    width: 20%;
+    width: 27%;
     display: flex;
     flex-direction: column;
     gap: 0.8vw;

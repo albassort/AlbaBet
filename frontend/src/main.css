@@ -17,7 +17,7 @@ small {
 
 .mid-break {
   height: 1px;
-  border-top: 1px solid black;
+  border-top: 1px solid var(--SpacerTone);
   margin-top: 1rem;
   margin-bottom: 1rem;
 }
@@ -25,4 +25,22 @@ small {
 body {
   padding: 0px;
   margin: 0px;
+}
+
+button {
+  all: initial;
+  color: var(--TextColor);
+  border: 2px solid var(--BackTone1);
+  background-color: var(--BackTone3);
+  text-align: center;
+  transition: background-color, 100ms;
+
+  padding: 0.5vw;
+}
+button:hover {
+  cursor: grab;
+  background-color: var(--HighlightTone2);
+}
+button:active {
+  background-color: var(--HighlightTone1);
 }

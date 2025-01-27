@@ -20,7 +20,7 @@
   import { changePage } from '@app/lib/consts';
   export let popup;
   let showWithdrawalModal = false;
-  let showDepositModal;
+  let showDepositModal = false;
   let showDeposit = true;
   function formatTime(time) {
     var date = new Date(time * 1000);
