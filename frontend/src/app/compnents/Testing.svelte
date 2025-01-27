@@ -201,21 +201,22 @@
     });
 
     element.addEventListener('mousemove', async (event) => {
-      tooltipy = event.clientY - 50;
-      tooltipx = event.clientX - 20;
+      console.log(event);
+      tooltipy = event.y - 50;
+      tooltipx = event.x - 20;
     });
   }
 
   let commentMeta = {
     left: {
-      largestBetUser: '',
+      largestBetUser: '123456',
     },
     right: {
-      largestBetUser: '!!!',
+      largestBetUser: '!!1234!',
     },
   };
   onMount(async () => {
-    while (1) {
+    while (0) {
       await sleep(2000);
       commentMeta.left.largestBetUser = 'CumSex68';
       await sleep(2000);
@@ -226,7 +227,7 @@
 
 <div
   id="tooltip"
-  style="opacity : {showTooltip ? '1' : '0'}; top : {tooltipy}px; left : {tooltipx}px  "
+  style="opacity : {showTooltip ? '0.85' : '0'}; top : {tooltipy}px; left : {tooltipx}px  "
 >
   <p5>{toolTipText}</p5>
 </div>
@@ -369,6 +370,7 @@
             in:fly={{ x: -30, opacity: 0, delay: 300 }}
             id="top-comment"
           >
+            <p4>Largest bet:</p4>
             <p1>{commentMeta.left.largestBetUser}</p1>
           </div>
         {/key}
@@ -378,6 +380,7 @@
             in:fly={{ x: -30, opacity: 0, delay: 300 }}
             id="top-comment"
           >
+            <p4>Featured bet:</p4>
             <p1>{commentMeta.left.largestBetUser}</p1>
           </div>
         {/key}
@@ -387,36 +390,40 @@
             in:fly={{ x: -30, opacity: 0, delay: 300 }}
             id="top-comment"
           >
+            <p4>Most Recent Bet:</p4>
             <p1>{commentMeta.left.largestBetUser}</p1>
           </div>
         {/key}
       </div>
 
       <div class="events-log right">
-        {#key commentMeta.left.largestBetUser}
+        {#key commentMeta.right.largestBetUser}
           <div
             use:tooltip={'Largest bet on name1'}
-            in:fly={{ x: -30, opacity: 0, delay: 300 }}
+            in:fly={{ x: 30, opacity: 0, delay: 300 }}
             id="top-comment"
           >
-            <p1>{commentMeta.left.largestBetUser}</p1>
+            <p4>Largest Bet:</p4>
+            <p1>{commentMeta.right.largestBetUser}</p1>
           </div>
         {/key}
-        {#key commentMeta.left.largestBetUser}
+        {#key commentMeta.right.largestBetUser}
           <div
             use:tooltip={'A big bet!'}
-            in:fly={{ x: -30, opacity: 0, delay: 300 }}
+            in:fly={{ x: 30, opacity: 0, delay: 300 }}
             id="top-comment"
           >
-            <p1>{commentMeta.left.largestBetUser}</p1>
+            <p4>Featured bet:</p4>
+            <p1>{commentMeta.right.largestBetUser}</p1>
           </div>
         {/key}
-        {#key commentMeta.left.largestBetUser}
+        {#key commentMeta.right.largestBetUser}
           <div
             use:tooltip={'most recent bet'}
-            in:fly={{ x: -30, opacity: 0, delay: 300 }}
+            in:fly={{ x: 30, opacity: 0, delay: 300 }}
             id="top-comment"
           >
+            <p4>Most Recent Bet:</p4>
             <p1>{commentMeta.left.largestBetUser}</p1>
           </div>
         {/key}
@@ -437,15 +444,27 @@
   .event-log.right {
     margin-left: auto;
   }
-  .events-log div * {
+
+  .events-log div p4 {
     margin-top: auto;
     margin-bottom: auto;
-    font-size: 1.9vw;
+    font-size: 1.1vw;
+  }
+  .events-log div p1 {
+    margin-top: auto;
+    margin-bottom: auto;
+    font-size: 1.7vw;
+  }
+  .events-log div p1,
+  .events-log div p4 {
+    margin-left: auto;
+    margin-right: auto;
   }
   .events-log div {
     border: 0.1vw solid black;
+    flex-direction: column;
     width: 100%;
-    height: 3vw;
+    height: 4vw;
     display: flex;
     justify-content: center;
   }
@@ -459,15 +478,15 @@
   }
   #events-container {
     margin: 5vh;
-    height: 30vh;
-    border: 1px solid red;
+    min-height: 30vh;
+    border: 0.2vh solid red;
     display: flex;
     justify-content: space-between;
   }
   #test-container {
     overflow: hide;
     width: 97vw;
-    height: 120vh;
+    min-height: 120vh;
   }
   #container {
     width: 100%;
@@ -604,7 +623,7 @@
   }
   .bet-button.left {
     --p: 100%;
-    background: linear-gradient(to right, #00ffbb, var(--p), #00ddff);
+    background: linear-gradient(to left, #00ffbb, var(--p), #00ddff);
     margin-left: 5vw;
     background-position: left center;
     transition:
@@ -674,5 +693,6 @@
     background: black;
     color: white;
     opacity: 0;
+    z-index: 999;
   }
 </style>

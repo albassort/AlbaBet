@@ -28,6 +28,7 @@ import std/nativesockets
 import nimPGP
 import nimcrypto
 import random
+import ../discord/discordapi
 randomize()
 type
   ApiData = object
