@@ -1,4 +1,5 @@
 <script>
+
   import { FileCopyAltSolid, CheckOutline } from 'flowbite-svelte-icons';
   import { fade } from 'svelte/transition';
   export let text;

@@ -40,7 +40,7 @@
       },
       popup,
     );
-
+    console.log(response);
     svg = qrcodeSvg(response.body.address);
     console.log(svg);
     currentRequest = response;
@@ -103,7 +103,7 @@
           >
         {/if}
 
-        <button on:click={makeDepositRequest}>Create Withdrawal Request</button>
+        <button on:click={makeDepositRequest}>Create Deposit</button>
       </div>
       <div class="mid-break" />
     </div>

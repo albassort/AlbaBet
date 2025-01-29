@@ -29,11 +29,14 @@ import nimPGP
 import nimcrypto
 import random
 import taskman
+import db_connector/db_sqlite
 import ../discord/discordapi
+import ../lib/btccode
+import std/monotimes
 randomize()
 type
   ApiData = object
-    db : DbConn
+    db : db_postgres.DbConn
     cryptoClients : CryptoClients
   Response[T] = object
     successful : bool
@@ -119,20 +122,18 @@ type
 
     indexToGems : Table[uint, uint]
   KeepAlivePacketType = enum
-    NewConnection, SendMessageToPath, SendMessageToUser, SendMessageToAll, SendMessageToToken
+    NewConnection, Query
   KeepAlivePacket = object
     message : string
     case packetType: KeepAlivePacketType
       of NewConnection:
         request : ptr Request
-      of SendMessageToPath:
-        path : string
-      of SendMessageToUser:
-        userRowId : int
-      of SendMessageToAll:
-        loggedIn : bool
-      of SendMessageToToken:
-        token : string
+      of Query:
+        path : string = "-1"
+        userRowId : int = -1
+        loggedIn : Option[bool] = none[bool]()
+        token : string = "-1"
+        ipAddress = "-1"
   CompressionOptions = enum
     None, ZSTD, BR
   UserWithdrawalEventPublic* = object
@@ -252,8 +253,28 @@ proc init() : ApiData =
   result.db = makeNewDbConn()
   result.cryptoClients.btc = initBTCClient("http://127.0.0.1:18443/", "user", "7wFULRLmjxXSH1kqUSB2NLR3MrsYCc8l0GWP_6nccug")
 
-proc onUncaughtException(a : Request, b : ApiData) =
-  a.respond(500, "")
+proc onUncaughtException(a : Request, b : ApiData, e : ref Exception ) =
+  let path = processPath(a.path.path)
+  let discordMessage = &"""
+    Urgent Error at {path} from {a.address}:
+    ```
+        {$e[]}
+    ```
+    Request:
+        {$a.headers}
+        """
+  let jsonObject = %* {
+      "path" : path,
+      "headers" : toJson(a.headers),
+      "ip" : a. address
+  }
+  sendMessageToDiscord(discordMessage, uint64 UrgentErrors)
+  insertProfile(b.db, processPath(a.path.path), now(), false, true,
+    (discordMessage, uint64 UrgentErrors), fromUnix(0), jsonObject)
+
+# proc insertProfile*(db : DbConn, blockName : string, timeStart : DateTime = now(), successful = false, discordMessageSent : bool = false,
+  # discordData = ("", uint64(0)), timeEnd = fromUnix(0), jsonParams = newJNull()) =
+  # a.respond(500, "")
 
 proc `%`(a : Unix) : JsonNode =
   newJInt(int(a))
@@ -528,9 +549,21 @@ proc createDepositEvent(a : Request, b : ApiData) =
     a.respond(400, "Deposit amount must be at least 200 gems!",  respondPreflight())
     return
   let deposit = createDepositInteraction(b.cryptoClients, b.db, body.depositMethod, verifiedUser, body.amount)
+  if deposit.isErr():
+    #creates weird issues when dealloced if you don't do thios
+    sendMessageToDiscord(&"""
+        Crtiical Error! Failed to create deposit request. Request:
+        ```
+        {$a}
+        ```
+      """,  uint64  UrgentErrors)
+    a.respond(500, "", respondPreflight())
+    return
+
+  let depositValid = deposit.get()
   let responseObject = new DepositResponse
-  responseObject[].address = deposit.address
-  responseObject[].amountBTC = deposit.amount
+  responseObject[].address = depositValid.address
+  responseObject[].amountBTC = depositValid.amount
   responseObject[].gems = body.amount
 
   respondJson(a,b, true, responseObject[])
@@ -612,7 +645,9 @@ proc getUserData(a : Request, b : ApiData) =
     copyToSubset(target, public[])
     publicWithdrawalTargets[public.name] = public[]
 
-  let withdrawalEvents = fastRowstyped[UserWithdrawalEvent](b.db, sql"select * from private.UserWithdrawalEvent where UserRowId = ? order by Time asc", verifiedUser.userRowId).toSeq().map(x=>x.get())
+  let withdrawalEvents = fastRowstyped[UserWithdrawalEvent](b.db, sql"""
+    select * from private.UserWithdrawalEvent where UserRowId = ? and IsActive = true order by Time asc"""
+  , verifiedUser.userRowId).toSeq().map(x=>x.get())
   var publicEvents : seq[UserWithdrawalEventPublic]
   publicEvents.setLen(withdrawalEvents.len)
   for x in 0 .. withdrawalEvents.high:
@@ -639,8 +674,7 @@ proc getUserData(a : Request, b : ApiData) =
 
   # print toJson response
 
-  var message = KeepAlivePacket(packetType : SendMessageToUser)
-  message.packetType = SendMessageToUser
+  var message = KeepAlivePacket(packetType : Query)
   message.userRowId = verifiedUser.userRowId
   message.message = "Someone just requested your data!"
   keepAliveChannel.send(message)
@@ -696,56 +730,22 @@ proc makeBet(a : Request, b : ApiData) =
 
   respondJson(a,b, true, betResponse)
 
-
-proc initOrIncl[A,B](key : A, a : B, b : var TableRef[A, HashSet[B]]) =
-  if b.hasKey(key):
-    b[key].incl(a)
-  else:
-    b[key] = toHashSet[B](@[a])
-
-proc manageTable[A,B](value : B, b : var TableRef[A, HashSet[B]]) =
-  var keysToDel : seq[A]
-  for (key,val) in b.pairs:
-    if value in val:
-      b[key].excl(value)
-      if b[key].len == 0:
-        keysToDel.add(key)
-  for key in keysToDel:
-    b.del(key)
-
-proc removeUUIDFromCache(
-      uuid : Uuid,
-      paths: var TableRef[string, HashSet[Uuid]],
-      userIds : var TableRef[int, HashSet[Uuid]],
-      tokens : var TableRef[string, HashSet[Uuid]]
-) =
-  manageTable(uuid, paths)
-  manageTable(uuid, userIds)
-  manageTable(uuid, tokens)
-
-proc purgeClosedUUIDs(
-  requests : var TableRef[Uuid, Request],
-  paths: var TableRef[string, HashSet[Uuid]],
-  userIds : var TableRef[int, HashSet[Uuid]],
-  tokens : var TableRef[string, HashSet[Uuid]]) : int =
-  var deadUuids : seq[Uuid]
-  for (key, val) in requests.pairs:
-    if val.socket.getFd() == osInvalidSocket:
-      echo "DEAD"
-      deadUuids.add(key)
-    else:
-      echo "NOT DEAD"
-      result+=1
-  for uuid in deadUuids:
-    removeUUIDFromCache(uuid, paths, userIds, tokens)
-
 proc manageKeepAliveConnections()  {.gcsafe, thread.}=
+  const connectionSchema = staticRead("connections.sql")
+  let connections = db_sqlite.open(":memory:", "", "", "")
+  discard connections.tryExec(sql(connectionSchema))
   var sleepInterval = 5
   var numOfConnections = 0
-  var openConnections = newTable[Uuid, Request]()
-  var tokenToRequest = newTable[string, HashSet[Uuid]]()
-  var userIdToRequest = newTable[int, HashSet[Uuid]]()
-  var endPointToRequest = newTable[string, HashSet[Uuid]]()
+  var openConnections = newTable[int, Request]()
+
+  let insert = sql"""
+    insert into OpenConnection(Path, IpAddress, UserId, Token) values (
+        ?, ?, nullif(?, -1), nullif(?, '')
+    );
+  """
+  let delete = sql"""
+    delete from OpenConnection where rowid in ?
+  """
   let b = init()
   while true:
     let request = keepAliveChannel.tryRecv()
@@ -760,59 +760,80 @@ proc manageKeepAliveConnections()  {.gcsafe, thread.}=
         if recv.dataAvailable:
           requests.add(recv.msg)
 
-    echo "NUM OF MESSAGES: " & $messages
-
-    numOfConnections = purgeClosedUUIDs(openConnections, tokenToRequest, userIdToRequest, endPointToRequest)
     for msg in requests:
-      echo msg
+      # echo msg
       case msg.packetType
         of NewConnection:
           echo "HERE"
+          let req = msg.request[  ]
           # We need to move the FD between threads for capacity reasons.
           # We send it as a shared bloc, then free it.
-
-          var newUuid = uuid4()
-
-          openConnections[newUUid] = deepCopy(msg.request[])
-          let req = openConnections[newUUid]
-          freeShared(msg.request)
-          req.sendEventSourceMessage("world!")
           let path = processPath(req.path.path)
           let user = checkBarrer(req,b, false)
-          initOrIncl(path, newUuid, endPointToRequest)
-          if user.isSome():
-            let token = req.headers["Authorization"].split("Bearer ")[1]
-            let userRowId = user.get().userRowId
-            initOrIncl(userRowId, newUuid, userIdToRequest)
-            initOrIncl(token, newUuid, tokenToRequest)
+
+          let token =
+            if user.isSome():
+              req.headers["Authorization"].split("Bearer ")[1]
+            else:
+              ""
+          let userId =
+            if user.isSome():
+              user.get().userRowId
+            else:
+              -1
+          let rowId = connections.insertId(insert, path, req.address, userId, token)
+          openConnections[rowId] = deepCopy(msg.request[])
+          freeShared(msg.request)
+          req.sendEventSourceMessage("world!")
 
           numOfConnections+=1
-        of SendMessageToUser:
-          if msg.userRowId in userIdToRequest:
-            let connectedClients = userIdToRequest[msg.userRowId]
-            for connection in connectedClients:
-              sendEventSourceMessage(openConnections[connection], msg.message)
-        of SendMessageToAll:
-          echo "HERE2~!"
-          echo "Num of Connections: " & $openConnections.keys.toSeq().len
-          var brokenUUids : seq[Uuid]
-          for (uuid, request) in openConnections.pairs:
+        of Query:
+          let t1 = getMonoTime()
+          var brokenConnections : seq[int]
+          let userId =
+            if msg.loggedIn.isSome():
+              if msg.loggedIn.get():
+                -2
+              else:
+                -1
+            else:
+              msg.userRowId
+
+          echo getMonoTime()-t1
+          var connectionBase = """
+          SELECT rowid
+          FROM OpenConnection
+          WHERE 1=1
+          """
+          if msg.userRowId != -1:
+            connectionBase.add((&" and UserId = {msg.userRowId} "))
+          if msg.token != "-1":
+            connectionBase.add((&" and Token = '{msg.token}' "))
+          if msg.path != "-1":
+            connectionBase.add((&" and Path = '{msg.path}' "))
+          if msg.ipAddress != "-1":
+            connectionBase.add((&" and IpAddress = '{msg.ipAddress}' "))
+
+          for row in connections.fastRows(sql(connectionBase)):
+            let rowId = parseInt(row[0])
             try:
-
-              sendEventSourceMessage(request, msg.message)
+              sendEventSourceMessage(openConnections[rowid], msg.message)
             except Exception as e:
-
-              removeUUIDFromCache(uuid,  endPointToRequest, userIdToRequest, tokenToRequest)
-              brokenUUids.add(uuid)
-              echo e[]
+              brokenConnections.add(rowId)
               continue
             echo "END"
 
-          for uuid in brokenUUids:
-            openConnections.del(uuid)
+          for id in brokenConnections:
+            numOfConnections-=1
+            openConnections.del(id)
+          if brokenConnections.len != 0:
+            #NEVER DO THIS OTHERWISE
+            let array = dollarSqlite(brokenConnections)
+            let str = sql("delete from OpenConnection where rowid in " & array)
+            connections.exec(str)
+          echo getMonoTime()-t1
         else:
           discard
-    echo "3"
     sleep 5
     echo numOfConnections
 
@@ -825,78 +846,56 @@ proc meow() =
       "new" : new
     }
     old = new
-    let packet = KeepAlivePacket(message: toJson obj, packetType: SendMEssageToAll)
+    var packet = KeepAlivePacket(packetType: Query)
+    packet.message = toJson obj
+    packet.path = "events"
     echo obj
     keepAliveChannel.send(packet)
     sleep 1000
 
-proc scheduledTasks() =
+proc scheduledTasks() {.thread, gcsafe.} =
+  let db = db_sqlite.open("db_backup.db", "", "", "")
+  const backupSchema = sql(staticRead("db_backup.sql"))
+  db.exec(backupSchema)
   let b = init()
-
   let tasks = newScheduler()
+  echo validateGroupWithdrawalBTC(b.cryptoClients.btc, b.db)
+  #Deposit Rqeuests
+  tasks.every(cron(x/1, x, x, x, x)) do ():
+    let usersToUpdate = judgeAllDeposits(b.cryptoClients.btc, b.db)
+
+  #Do database dump
+  #TODO: Implement auto-dumping code to remove after say, there are 20 iterations
+  #Could be here, or in a trigger
+
+  #Is triggered after the deposits are judged, after single withdrawals are calculated, etc
+  tasks.every(cron({11,31,51}, x, x, x, x)) do ():
+    let dbDump = getDatabaseDump("password")
+    db.exec(sql"insert into DatabaseBackup(Backup) values (?)", dbDump.encode());
+  #Single Withdrawal Request
   tasks.every(cron(x/5, x, x, x, x)) do ():
-    let rows = fastRowsTyped[UserDepositEvent](b.db, sql"""
-      select * from private.UserDepositEvent where finished = false
-    """).toSeq().map(x=>x.get())
+    let usersToUpdate = validateAllSingleWithdrawal(b.cryptoClients, b.db)
 
-    if rows.len == 0:
-      return
+  #group Withdrawal Request
+  tasks.every(cron(0, x/2, x, x, x)) do ():
+    let users = validateGroupWithdrawalBTC(b.cryptoClients.btc, b.db)
+  {.gcsafe.}:
+    tasks.start()
 
-    let t1 = now().utc()
-    var results : seq[(int, QBetExceptions)]
-    var good : HashSet[int]
-    var totalGems : uint64 = 0
-    var totalAwarded : uint64 = 0
-    var totalPending : uint64 = 0
-    var totalExpired : uint64 = 0
-
-    var totalRequests = rows.len
-    var failedCount = 0
-    var succeededCount = 0
-    var errors : Table[string, seq[int]]
-    for row in rows:
-      totalGems += row.resultGems
-      let judge = validateDeposits(b.cryptoClients.btc, b.db, row)
-      if judge.isOk():
-          succeededCount+=1
-          totalAwarded += row.resultGems
-          good.incl(row.rowId)
-      else:
-        let error = judge.error()
-        results.add((row.rowid, error))
-        failedCount+=1
-        totalPending += row.resultGems
-        if error == DepositTimeOut:
-          totalExpired+=1
-
-    errors = results.groupBy(x=> $x[1], x=> x[0])
-
-    let over = now().utc().toTime()
-
-    let jsonData = %* {
-      "bad" : bad,
-    "good" : good.toSeq(),
-      "totalGems" : totalGems,
-      "totalWarded" : totalAwarded,
-      "totalPending" : totalPending,
-      "totalExpired" : totalExpired,
-      "totalRequests" : totalRequests,
-      "failedCount" : failedCount,
-      "succeededCount" : succeededCount
-    }
-
-    insertProfile(b.db, "Judge Deposits Job", t1, true, true, ("", uint64 0), over, jsonData)
-
-  tasks.every(cron(0, x/1, x, x, x)) do ():
-
-    let databaseDump = "pg_dump -d qbet -U new_user | openssl enc -aes-256-cbc -pass pass:test -pbkdf2 -in /dev/stdin -out file.enc"
-  tasks.start()
 
 
 var t : Thread[void]
 var t2 : Thread[void]
+var t3: Thread[void]
+var discordThread : Thread[(string, cint)]
+
+#TODO: IMPROVE AUTH
+let discordAuth = "REDACTED"
+let discordPort = cint 5912
+initDiscord(discordAuth, discordPort, discordThread)
 createThread(t, manageKeepAliveConnections)
 createThread(t2, meow)
+createThread(t3, scheduledTasks)
 
 var paths : Table[string, proc(a: Request, b: ApiData){.gcsafe.}]
 paths["/"] = doThing
@@ -926,6 +925,24 @@ let eventSourceHeaders = newTable {
   "Access-Control-Allow-Methods": "GET",
 }
 
+proc doStartupTasks() =
+  let b = init()
+  let btcClient = b.cryptoClients.btc
+  try:
+    discard ping(btcClient)
+  except:
+    quit("Turn on the fuckin api you silly")
+  if not getWalletInfo(btcClient).hasResult:
+    #TODO: ADD MORE COMPLEX THING
+    echo btcClient.loadWallet("user")
+
+
+when defined(regTest):
+  let btcClient  = init().cryptoClients.btc
+  echo "Regtest defined, making genration thread"
+  var generationThread : Thread[BTCClient]
+  createThread(generationThread,  generateThread, btcClient)
+doStartupTasks()
 let handler = initHandler[ApiData](init, paths, 12, onUncaughtException)
 let socket = newSocket()
 socket.setSockOpt(OptReusePort, true)

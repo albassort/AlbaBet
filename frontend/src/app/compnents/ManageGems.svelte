@@ -75,13 +75,13 @@
             <th>Coin</th>
             <th>Deposit Amount</th>
             <th>Is Complete</th>
-            <th>Is Expired</th>
             <th>Time Complete</th>
+            <th>Recieving Address</th>
           </tr>
         </thead>
         <tbody>
           {#if $user.userInfo.depositEvents != undefined}
-            {#each $user.userInfo.depositEvents as row}
+            {#each $user.userInfo.depositEvents.filter((x) => !x.expired) as row}
               <tr>
                 <td class="gems-deposit">
                   {row.resultGems}
@@ -98,10 +98,10 @@
                 <td>
                   {row.finished}
                 </td>
-                <td>
-                  {row.expired}
-                </td>
                 <td>{row.timeCompleted ? row.timeCompleted : ''}</td>
+                <td>
+                  <Copyable text={row.receivingAddress} />
+                </td>
               </tr>
             {/each}
           {/if}

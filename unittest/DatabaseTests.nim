@@ -17,7 +17,7 @@ import sugar
 import sequtils
 import ../btcschedules
 import tables
-
+import std/sets
 randomize()
 
 let db = db_postgres.open("/run/postgresql", "new_user", "password", "qbet")
@@ -126,12 +126,9 @@ suite "Database":
       check isOk withdrawal
 
       withdrawalEvents.add(withdrawal.get())
-    for x in withdrawalEvents:
-      let result = validateSingleWithdrawal(clients, db, x)
-      if result.isErr:
-        echo result
-      check isOk result
-
+    let results = validateAllSingleWithdrawal(clients, db)
+    let hashSetUserIds = toHashSet accounts.map(x=>x.userRowId)
+    check results==hashSetUserIds
     let amounts = collect(for x in addressesSingle: getreceivedbyaddress(client, x).resultObject.getFloat())
     for x in amounts:
       echo x

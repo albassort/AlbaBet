@@ -18,7 +18,10 @@ import std/enumutils
 import sets
 import jwt
 import lib/groupby
-
+import osproc
+import std/strtabs
+import std/base64
+import discord/discordapi
 type
   QBetExceptions* = enum
     SignupError, PassWordWrongSize, DisplayWrongSize,
@@ -43,6 +46,10 @@ type
     BTC = "BTC"
   CryptoClients* = object
     btc* : BTCClient
+  DiscordChannels* = enum
+    JobUpdates = 1334109123255734313
+    UrgentErrors = 1334108878799110176
+    MinorErrors = 1334108934700666910
 const cryptoWithdrawalMethods* = {BTC}
 ##[
 template NoExceptionRaise(a : untyped) =
@@ -78,6 +85,20 @@ proc getJWSKey*() : string =
   let aesKeyRaw = "PizzaPasta"
   let aesKeyArray = argon2("i", aesKeyRaw, "somesaltyman", 5, 4096, 4, 64)
   return $(aesKeyArray.raw.map(x=>char(x))).join("")
+
+proc getDatabaseDump*(encryptionPassword : string): string =
+  let aesKeyRaw = encryptionPassword
+  let aesKeyArray = argon2("i", aesKeyRaw, "somesaltyman", 5, 4096, 4, 64)
+  let key = aesKeyArray.raw.encode()
+  let database = "qbet"
+  let user = "new_user"
+  let dbPassword = "password"
+  let params = {"PGPASSWORD": dbPassword}.newStringTable
+  return execProcess(&"""
+    pg_dump -d {database} -U {user}  | openssl enc -aes-256-cbc -pass pass:{key} -pbkdf2 -in /dev/stdin -out /dev/stdout
+  """,
+
+  options={poEvalCommand, poUsePath}, env = params)
 
 const displayNameSearch = sql"select * from private.Users where DisplayName = ?"
 const userNameSearch = sql"select * from private.Users where UserName = ?"
@@ -117,7 +138,7 @@ proc signUp*(db : DbConn, userName, displayName, password, email : string, isAdm
 
     Result[User, QBetExceptions].ok(newUser.get())
 
-proc createDepositInteraction*(clients : CryptoClients, db : DbConn, withdrawalMethod : WithdrawalMethod, user: User, gems : uint64) : Deposit =
+proc createDepositInteraction*(clients : CryptoClients, db : DbConn, withdrawalMethod : WithdrawalMethod, user: User, gems : uint64) : Result[Deposit, void] =
   case withdrawalMethod:
     of BTC:
         let t1 = getMonoTime()
@@ -125,10 +146,12 @@ proc createDepositInteraction*(clients : CryptoClients, db : DbConn, withdrawalM
         let currentPrice = getLatestCoinPrice(db, "BTC")
         let x = now().utc
         let fuck =  &"{user.userId}-{x}"
-        let meow = getNewAddress(clients.btc, fuck, BECH32)
-        let newAddress = meow.resultObject.getStr()
+        let address = getNewAddress(clients.btc, fuck, BECH32)
+        if not address.hasResult:
+          return err()
+        let newAddress = address.resultObject.getStr()
         let insert = insertUserDepositEvent(db, user.userRowId, newAddress, "BTC", currentPrice, totalBtc, int(gems))
-        return Deposit(address : newAddress, amount : totalBtc)
+        return ok Deposit(address : newAddress, amount : totalBtc)
 
 proc validateDeposits*(client : BTCClient, db : DbConn, a : UserDepositEvent) : Result[int, QBetExceptions] {.gcsafe.} =
   let currentTime = now().utc
@@ -157,6 +180,14 @@ proc validateDeposits*(client : BTCClient, db : DbConn, a : UserDepositEvent) : 
       return err FailedToChangeBalance
   else:
     return ok(balanceChange.get())
+
+proc formatDiscordString*(header : string, json : JsonNode) : string =
+  return &"""
+    {header}
+    ```json
+    {$json}
+    ```
+  """
 
 proc judgeAllDeposits*(client : BTCClient, db : DbConn) : HashSet[int] {.discardable, gcsafe.} =
   let rows = fastRowsTyped[UserDepositEvent](db, sql"""
@@ -209,7 +240,10 @@ proc judgeAllDeposits*(client : BTCClient, db : DbConn) : HashSet[int] {.discard
     "succeededCount" : succeededCount
   }
 
-  insertProfile(db, "Judge Deposits Job", t1, true, false, ("", uint64 0), over, jsonData)
+
+  let discordString = formatDiscordString("Judge Deposits Update: ", jsonData)
+  sendMessageToDiscord(discordString, uint64 JobUpdates)
+  insertProfile(db, "Judge Deposits Job", t1, true, true, (discordString, uint64 JobUpdates), over, jsonData)
 
   return good
 proc createWithdrawalInteraction*(db : DbConn, userRowId : int, target : int, gems : uint, depositType = NotCrypto ) : Result[UserWithdrawalEvent, QBetExceptions] =
@@ -320,9 +354,52 @@ proc validateSingleWithdrawal*(clients : CryptoClients, db : DbConn, a : UserWit
 
     else:
       return err(WithdrawalMethodNotSupported)
+
   ok()
 
-proc validateGroupWithdrawalBTC*(client : BTCClient, db : DbConn)  : Result[void, QBetExceptions] {.gcsafe.} =
+
+proc validateAllSingleWithdrawal*(clients : CryptoClients, db : DbConn) : HashSet[int] =
+  let start = now().utc()
+
+  let rows = fastRowsTyped[UserWithdrawalEvent](db, sql"""
+      SELECT *
+      FROM   private.userwithdrawalevent AS uwe
+      WHERE  groupingstratagy =  'single'
+              AND uwe.isactive = true
+              AND iscomplete = false
+    """).toSeq().map(x=>x.get())
+
+  if rows.len == 0:
+    return
+  var failures : Table[string, string]
+  var successful = 0
+  var totalFailures = 0
+  for row in rows:
+    successful+=1
+
+    let output = validateSingleWithdrawal(clients, db, row)
+    echo output
+    if output.isOk():
+      result.incl(row.userRowId)
+    else:
+      totalFailures+=1
+      failures[$row.userRowid] = $output.error()
+
+  let over = now().utc().toTime()
+
+  let jsonData = %*{
+    "total" : rows.len,
+    "successful" : successful,
+    "failures" : totalFailures,
+    "good" : result.toSeq(),
+    "bad" : failures
+  }
+
+  let discordString  = formatDiscordString("Single Withdrawals Update:", jsonData)
+  sendMessageToDiscord(discordString, uint64 JobUpdates)
+  insertProfile(db, "Validate Single Withdrawal Job", start, true, true, (discordString, uint64 JobUpdates  ), over, jsonData)
+
+proc validateGroupWithdrawalBTC*(client : BTCClient, db : DbConn)  : Result[HashSet[int], QBetExceptions] {.gcsafe.} =
   let rows = db.getAllRows(sql"""
     SELECT uwe.rowid,
             wt.cryptoaddress,
@@ -337,7 +414,8 @@ proc validateGroupWithdrawalBTC*(client : BTCClient, db : DbConn)  : Result[void
                 AND groupingstratagy = 'group'
                 AND wt.type = 'BTC'
       """).map(x=> (parseInt x[0], x[1], parseInt x[2], parseFloat x[3], x[4] ))
-
+  if 0 >= rows.len:
+    return
   var outputs : Table[string, float]
   for row in rows:
     let address = row[1]
@@ -347,7 +425,7 @@ proc validateGroupWithdrawalBTC*(client : BTCClient, db : DbConn)  : Result[void
       outputs[address] += btcValue
     else:
       outputs[address] = btcValue
-
+  echo rows
   var feeResult = 0.0
   let transId = sendBTC(db, client, outputs, uint 6, feeResult)
   if transId.isErr():
@@ -370,7 +448,8 @@ proc validateGroupWithdrawalBTC*(client : BTCClient, db : DbConn)  : Result[void
     if trans.isErr():
       return err FailedToInsertOutgoing
 
-  return ok()
+  let users = rows.map(x=> x[0]).toHashSet()
+  return ok(users)
 
 proc signJsonObject*(jwtObject : JsonNode, jwtKey : string = getJWSKey()) : string =
   var token = toJWT(%*{

@@ -37,7 +37,7 @@ proc discordMesageThread(a : (string, cint)) =
   var socket = newSocket()
   let token = a[0]
   let port = a[1]
-
+  echo port
   var t : Thread[cint]
   createThread(t, createDiscordThread, port)
 

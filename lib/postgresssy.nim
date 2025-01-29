@@ -185,7 +185,7 @@ insert into Profiling.GeneralProfile(
 ?, to_timestamp(?) AT TIME ZONE 'UTC',
 NULLIF(?, '{}'::jsonb), to_timestamp(?) AT TIME ZONE 'UTC',
 ?, ?,
-NULLIF(?, ''), NULLIF(?, 0)
+NULLIF(?, ''), NULLIF(?, 0::decimal)
 )
 
 """
@@ -316,7 +316,10 @@ proc `$`[T](a : seq[T]) : string =
   result = "{"
   result.add(a.join(", "))
   result.add("}")
-
+proc dollarSqlite*[T](a : seq[T]) : string =
+  result = "("
+  result.add(a.join(","))
+  result.add(")")
 proc createNewMatch*(db : DbConn, title, description : string, choices : seq[string], commission : float) : Option[int] =
   return some parseInt db.getRow(insertMatch, title, description, $choices, choices.len, commission)[0]
 
@@ -443,8 +446,7 @@ proc estimateReturn*(db : DbConn, gems : uint, matchIndex, choiceIndex : uint) :
   let boosted = float(gems)*meta.returnRate
   return int(boosted)
 
-proc insertProfile*(db : DbConn, blockName : string, timeStart : DateTime, successful, discordMessageSent : bool,
-
+proc insertProfile*(db : DbConn, blockName : string, timeStart : DateTime = now(), successful = false, discordMessageSent : bool = false,
   discordData = ("", uint64(0)), timeEnd = fromUnix(0), jsonParams = newJNull()) =
 
   let jsonData =

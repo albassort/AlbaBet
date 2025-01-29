@@ -42,7 +42,6 @@ create table profiling.GeneralProfile(
     constraint MCheck check ((DiscordMessageSent = false and DiscordMessage is null) or (DiscordMessageSent = true and DiscordMessage is not null) )
 );
 
-
 create table private.Users (
     RowId serial primary key,
     UserId UUID not null default uuid_generate_v1mc(),
@@ -116,7 +115,7 @@ create table private.UserWithdrawalEvent (
     IsComplete bool not null default false,
     IsActive bool not null default true,
     TotalGems decimal not null,
-    GroupingStratagy varchar(16) not null,
+    GroupingStrategy varchar(16) not null,
     ConfTarget Decimal default 6,
     PriceUsdATOTS decimal not null,
     TimeCompleted timestamp null
