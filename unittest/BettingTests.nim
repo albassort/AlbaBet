@@ -1,4 +1,5 @@
 {.define: regTest.}
+import times
 import std/unittest
 import random
 import ../lib/postgresssy
@@ -74,6 +75,13 @@ var matchJudgeId = 0
 echo "start!"
 echo loadWallet(client, "user")
 suite "Database":
+
+  test "Bet Creation Test":
+    let time = fromUnix((int now().utc.toUnix()) + 20000)
+    let newMatch = createNewMatch(db, "TEST!", "LOLE", @["pizza", "pasta"], 5.0, time)
+    check newMatch.isSome()
+    matchId = newMatch.get()
+    echo matchId
   test "Creating 100 Accounts":
     accounts = collect(for x in 0 .. numOfUsers: makeRandomAccount())
   test "Decrypt Password":
@@ -85,7 +93,8 @@ suite "Database":
     db.exec(sql"delete from private.UserDepositEvent where Finished = false")
     for x in 0 .. accounts.high:
         let account = accounts[x]
-        let deposit = createDepositInteraction(clients, db, BTC, account, uint64(gems))
+        let deposit = createDepositInteraction(clients, db, BTC, account, uint64(gems)).get()
+
         let sent = send(client, {deposit.address : deposit.amount+0.00001  }.toTable(), feeRate = some(1.0))
         check sent.errorCode == RpcNoError
     #We try for 100 seconds
@@ -100,10 +109,6 @@ suite "Database":
       sleep 1000
 
     check pendingTransactions == 0
-  test "Bet Creation Test":
-    let newMatch = createNewMatch(db, "TEST!", "LOLE", @["pizza", "pasta"], 5.0)
-    check newMatch.isSome()
-    matchId = newMatch.get()
   test "Bet Allocation":
     for x in accounts:
       let choice = rand(1 .. 2)
@@ -113,6 +118,7 @@ suite "Database":
         let choice = choiceConvert[account.userRowId]
         let amountMax = int(gems / 10)
         let amount = rand(2 .. amountMax)
+        echo (choice, amount, matchId)
         let bet = allocateBet(db, account.userRowId, matchId, choice, uint amount)
         check bet.isOk()
   test "Judge Match":
@@ -123,7 +129,10 @@ suite "Database":
     let result = fastrowstyped[(int, int)](db, sql"select userrowid, sum(gemsbet) from bets.pots where matchid = ? group by userrowid", matchid).toseq().map(x=>x.get())
     var userIdToExpectedReturn = initTable[int, int]()
     for x in result:
-       userIdToExpectedReturn[x[0]] = estimateReturn(db, uint x[1], uint matchId, uint choiceConvert[x[0]])
+      echo x
+      echo choiceConvert
+      userIdToExpectedReturn[x[0]] = estimateReturn(db, uint x[1], uint matchId, uint choiceConvert[x[0]])
     let actualResults = fastrowstyped[(int, int)](db, sql"select userRowId, gems from private.UserGemBalanceChange where MatchWinningRowId = ? ",  matchJudgeId).toseq().map(x=>x.get())
     for x in actualResults:
+      echo x
       check userIdToExpectedReturn[x[0]]  == x[1]

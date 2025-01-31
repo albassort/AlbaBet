@@ -39,6 +39,7 @@ create table profiling.GeneralProfile(
     DiscordMessageSent bool not null,
     DiscordMessage text,
     DiscordChannel decimal,
+    ExceptionText JSON,
     constraint MCheck check ((DiscordMessageSent = false and DiscordMessage is null) or (DiscordMessageSent = true and DiscordMessage is not null) )
 );
 
@@ -59,6 +60,72 @@ create table private.Users (
     constraint MandatePgP check ((isadminprotected = false and pgppubkey is null)  or (isadminprotected = true and pgppubkey is not null))
 );
 
+create table bets.Match (
+    RowId SERIAL PRIMARY KEY,
+    Title varchar(64) not null,
+    Description text not null,
+    TimeCreated TIMESTAMP not null default UTC(),
+    TimeToOpen TIMESTAMP default UTC(),
+    IsComplete bool not null default false,
+    Options varchar(64)[] not null,
+    NumberOfOptions Integer not null,
+    TimeToClose timestamp not null,
+    CommissionPercent decimal not null,
+    CONSTRAINT CheckLength Check (
+        array_length(Options, 1) = NumberOfOptions
+    )
+    Constraint TimeToClose > TimeToOpen
+);
+
+create view bets.OpenMatches as (
+    select * from bets.Match where UTC() BETWEEN TimeToOpen and TimeToCLose
+);
+
+create table bets.Pots(
+    RowId SERIAL PRIMARY KEY,
+    TimeCreated TIMESTAMP not null default UTC(),
+    MatchId int references bets.Match (RowId) not null,
+    UserRowId Integer references private.Users (RowId) not null,
+    ChoiceIndex int not null,
+    GemsBet Decimal not null,
+    CONSTRAINT PositiveGems Check (
+        GemsBet >= 1
+    ),
+    CONSTRAINT PositiveChoiceIndex Check (
+            ChoiceIndex >= 1
+    )
+);
+
+create table bets.MatchResult(
+    RowId SERIAL PRIMARY KEY,
+    MatchId int references bets.Match (RowId) not null,
+    Time TIMESTAMP not null default UTC(),
+    LargestBetter Integer references private.Users (RowId) not null,
+    TotalGemsBet decimal not null,
+    TotalBetters decimal not null,
+    AveragePerBetter decimal not null,
+    TotalGemsBetByCatagory decimal[] not null
+);
+
+create table bets.DepositPreBet(
+    --  This is a mirror table for bets.pots
+    --  It is seperate because it is critical that pre-bets do not get wrapped into
+    --  bets.pots
+    RowId SERIAL PRIMARY KEY,
+    TimeCreated TIMESTAMP not null default UTC(),
+    MatchId int references bets.Match(Rowid) not null,
+    UserRowId Integer references private.Users (RowId) not null,
+    ChoiceIndex int not null,
+    GemsBet Decimal not null,
+    BetId int references bets.Pots (RowId),
+    constraint positivegems check (
+            gemsbet >= 1
+    ),
+    CONSTRAINT PositiveChoiceIndex Check (
+            ChoiceIndex >= 1
+     )
+)
+
 create table private.AdminLoginCode(
      RowId serial primary key,
      Code varchar(64) not null,
@@ -78,6 +145,7 @@ create table private.UserLoginEvent (
 );
 
 create table private.UserDepositEvent (
+   --TODO: ADD IS ACTIVE
     RowId SERIAL PRIMARY KEY,
     UserRowId Integer references private.Users (RowId) not null,
     TimeStarted timestamp not null default UTC(),
@@ -89,8 +157,10 @@ create table private.UserDepositEvent (
     ResultGems decimal not null,
     Finished bool not null default false,
     Expired bool not null default false,
-    TimeEnded timestamp null
+    TimeEnded timestamp null,
+    PreBetId int references DepositPreBet(rowid)
 );
+
 
 
 create table private.WithdrawalTargets (
@@ -241,47 +311,9 @@ CREATE VIEW private.TransactionAggregate AS (
         JOIN private.transactiondata AS td ON td.rowid = transactionid
         JOIN private.Users AS users ON users.rowId = we.userRowId
 );
-
-create table bets.Match (
-    RowId SERIAL PRIMARY KEY,
-    Title varchar(64) not null,
-    Description text not null,
-    TimeCreated TIMESTAMP not null default UTC(),
-    TimeToOpen TIMESTAMP default UTC(),
-    IsComplete bool not null default false,
-    Options varchar(64)[] not null,
-    NumberOfOptions Integer not null,
-    TimeEnded timestamp,
-    CommissionPercent decimal not null,
-    CONSTRAINT CheckLength Check (
-        array_length(Options, 1) = NumberOfOptions
-    )
-);
-
-create table bets.Pots(
-    RowId SERIAL PRIMARY KEY,
-    MatchId int references bets.Match (RowId) not null,
-    UserRowId Integer references private.Users (RowId) not null,
-    ChoiceIndex int not null,
-    GemsBet Decimal not null,
-    CONSTRAINT PositiveGems Check (
-        GemsBet >= 1
-    )
-);
-
-create table bets.MatchResult(
-    RowId SERIAL PRIMARY KEY,
-    MatchId int references bets.Match (RowId) not null,
-    LargestBetter Integer references private.Users (RowId) not null,
-    TotalGemsBet decimal not null,
-    TotalBetters decimal not null,
-    AveragePerBetter decimal not null,
-    TotalGemsBetByCatagory decimal[] not null
-);
-
-
 create table private.UserGemBalanceChange (
     RowId SERIAL PRIMARY KEY,
+    Time TIMESTAMP not null default UTC(),
     UserRowId Integer references private.Users (RowId) not null,
     Gems decimal not null,
 
@@ -377,11 +409,9 @@ BEGIN
 
     SELECT ( commissionpercent / 100)
     INTO   commissionpercentage
-    FROM   bets.match
+    FROM   bets.OpenMatches
     WHERE  rowid = matchrowid
-           AND iscomplete = false
-           AND ( timeended IS NULL
-                  OR timeended > Utc() );
+            AND iscomplete = false;
 
     IF commissionpercentage is NULL THEN
         RAISE NOTICE 'MatchInvalid %', GemsChange;
@@ -423,7 +453,7 @@ BEGIN
                 returning rowId into BalanceChangeId;
 
     insert into private.HouseProfits(Gems, BalanceChangeId) Values(houseGems, BalanceChangeId);
-    return 1;
+    return potrowid;
 EXCEPTION
     WHEN OTHERS THEN
         RAISE NOTICE 'SQLERRM = %, SQLSTATE = %',
@@ -436,7 +466,7 @@ $$ LANGUAGE plpgsql;
 CREATE OR REPLACE FUNCTION PreventMultiSideBetting()
 RETURNS TRIGGER AS $$
 BEGIN
-    -- Check if the email already exists in the table
+    -- Check if the bet already exists in the table
     IF EXISTS (select ChoiceIndex from bets.Pots where MatcHid = new.MatchId and new.UserRowid = UserRowId
                 and ChoiceIndex != new.ChoiceIndex
         ) THEN

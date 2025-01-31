@@ -1,4 +1,5 @@
 export const mainHeight = 85;
+import { events, stream } from 'fetch-event-stream';
 let api = 'http://localhost:7070';
 import { cacheData, user, page } from './store.js';
 import { get, writable } from 'svelte/store';
@@ -21,7 +22,18 @@ let styles = {
 export let style = styles.main;
 
 export function openEventSource(path) {
-  return new EventSource(api + 'path');
+  let cache = get(cacheData);
+  if (cache === undefined) {
+    return new EventSource(api + '/' + path);
+  } else {
+    let token = cache.token;
+
+    return new EventSource(api + '/' + path, {
+      headers: {
+        Authorization: 'Bearer' + token,
+      },
+    });
+  }
 }
 export function getApiPath() {
   return api;
@@ -116,3 +128,28 @@ export async function callAPIGet(endPoint, showPopup) {
     showPopup,
   );
 }
+
+export async function newEventStreamsFetch(endPoint, options, callback) {
+  let cache = get(cacheData);
+  let token;
+  if (cache !== undefined) {
+    token = cache.token;
+  }
+  if (token !== undefined) {
+    if ('headers' in options) {
+      options.headers.Authorization = `Bearer ${token}`;
+    } else {
+      options.headers = {
+        Authorization: `Bearer ${token}`,
+      };
+    }
+  }
+
+  let events = await stream(getApiPath() + endPoint, options);
+  for await (let event of events) {
+    console.log(event.data);
+    let data = JSON.parse(event.data);
+    callback(data);
+  }
+}
+//waits for cache to come online

@@ -40,7 +40,7 @@
   }
   #modal {
     all: initial;
-    z-index: 999;
+    z-index: 950;
     top: 0;
     left: 0;
     position: fixed;

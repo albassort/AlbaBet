@@ -17,9 +17,10 @@
     let newCache = {};
     newCache.set = true;
     newCache.token = token;
-
     cacheData.set(newCache);
-    console.log('SET!!!!!!!!!!');
+    document.cookie = `auth=${token}; Path=/;`;
+    console.log('SET!!!!!!!!!!' + document.cookie);
+
     let userInfo = await callAPIGet('userinfo', popup, token);
     if (userInfo == null) {
       return;

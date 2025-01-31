@@ -22,6 +22,7 @@ import osproc
 import std/strtabs
 import std/base64
 import discord/discordapi
+import jsony
 type
   QBetExceptions* = enum
     SignupError, PassWordWrongSize, DisplayWrongSize,
@@ -36,7 +37,7 @@ type
     MissingAddressForCryptoWithdrawal, DisplayNameCannotEqualUserName,
     PasswordCannotBePublic, FailedToInsertUser, NotFundedEnough, FailedToChangeRow,
     FailedToChangeBalance, BTCAddressNotFound, DepositTimeOut, FailedToInsertTransaction, FailedToInsertOutgoing,
-    EmailDoesNotMatch, IncorrectPassword
+    EmailDoesNotMatch, IncorrectPassword, InvalidPreBet, PreBetFaliedToCommit, InvalidCryptoAddress
   GroupingStratagy* = enum
     NotCrypto, Group, Single, Special
   Deposit* = object
@@ -50,6 +51,10 @@ type
     JobUpdates = 1334109123255734313
     UrgentErrors = 1334108878799110176
     MinorErrors = 1334108934700666910
+
+  PreBet* = object
+    matchId : uint
+    choiceIndex : uint
 const cryptoWithdrawalMethods* = {BTC}
 ##[
 template NoExceptionRaise(a : untyped) =
@@ -65,6 +70,15 @@ template timeit*(text : string, a : untyped) =
   let t1 = getMonoTime()
   a
 
+proc dumpHook*(s : var string, v : cstring) {.gcsafe.} =
+
+  dumpHook(s, $v)
+
+proc dumpHook*(s : var string, v : Time) {.gcsafe.} =
+  s.add $v.toUnix()
+
+proc dumpHook*(s : var string; v : DateTime) {.gcsafe.} =
+  s.add $(v.toTime().toUnix())
 
 proc formatForPostgres(a : DateTime) : string =
   return a.format("yyyy-MM-dd HH:mm:ss.ffffff")
@@ -138,7 +152,10 @@ proc signUp*(db : DbConn, userName, displayName, password, email : string, isAdm
 
     Result[User, QBetExceptions].ok(newUser.get())
 
-proc createDepositInteraction*(clients : CryptoClients, db : DbConn, withdrawalMethod : WithdrawalMethod, user: User, gems : uint64) : Result[Deposit, void] =
+proc createDepositInteraction*(
+  clients : CryptoClients, db : DbConn, withdrawalMethod : WithdrawalMethod, user: User, gems : uint64,
+  depositPreBet : Option[PreBet] = none[PreBet]()
+) : Result[Deposit, QbetExceptions] =
   case withdrawalMethod:
     of BTC:
         let t1 = getMonoTime()
@@ -148,10 +165,63 @@ proc createDepositInteraction*(clients : CryptoClients, db : DbConn, withdrawalM
         let fuck =  &"{user.userId}-{x}"
         let address = getNewAddress(clients.btc, fuck, BECH32)
         if not address.hasResult:
-          return err()
+          return err InvalidCryptoAddress
         let newAddress = address.resultObject.getStr()
-        let insert = insertUserDepositEvent(db, user.userRowId, newAddress, "BTC", currentPrice, totalBtc, int(gems))
+        var preBet = -1
+        if depositPreBet.isSome():
+          let validPreBet = depositPreBet.get()
+          if 0 == validPreBet.matchId or 0 == validPreBet.choiceIndex:
+            return err InvalidPreBet
+          if not validateBet(db, user.userRowId, validPreBet.matchId, validPreBet.choiceIndex):
+            return err InvalidPreBet
+          preBet = insertPreBet(db, int validPreBet.matchId, user.userRowid, int validPreBet.choiceIndex,  gems)
+
+        let insert = insertUserDepositEvent(db, user.userRowId, newAddress, "BTC", currentPrice, totalBtc, int(gems), preBet)
         return ok Deposit(address : newAddress, amount : totalBtc)
+
+proc formatDiscordString*[T](header : string, json : JsonNode | string | T) : string =
+  var body : string
+  when json is string:
+    body = json
+  when json is JsoNNode:
+    body = $json
+  when json is T:
+    body = toJson json
+  return &"""
+    {header}
+    ```json
+    {body}
+    ```
+  """
+
+
+
+template profile*[T](db : DbCOnn, blockName : string, params : T,
+                    discordChannel : uint64, sendOnNoError = false, body : untyped) =
+
+  let t1 = now().utc()
+  var exc : string
+  try:
+    body
+  except Exception as e:
+    {.gcsafe.}:
+      exc = toJson e[]
+
+  let t2 = now().utc().toTime()
+  var discordString : string
+  if (discordChannel != 0) and (exc != "" or sendOnNoError):
+    discordString = formatDiscordString(blockName, (params, exc))
+    sendMessageToDiscord(discordString, discordChannel)
+  let hasDiscord = discordString.len != 0
+  echo exc
+  var paramsToJson : string
+  {.gcsafe.}:
+    paramsToJson = toJson params
+  insertProfile(db, blockName, t1, exc == "", hasDiscord, (discordString, uint64 discordChannel), t2, paramsToJson, exc)
+
+template profile*[T](db : DbCOnn, blockName : string, params : T, body : untyped) =
+  profile db, blockname, params, 0, false:
+    body
 
 proc validateDeposits*(client : BTCClient, db : DbConn, a : UserDepositEvent) : Result[int, QBetExceptions] {.gcsafe.} =
   let currentTime = now().utc
@@ -179,15 +249,17 @@ proc validateDeposits*(client : BTCClient, db : DbConn, a : UserDepositEvent) : 
   if balanceChange.isErr():
       return err FailedToChangeBalance
   else:
+    if a.preBetId.isSome():
+
+        let preBet = getRowTyped[DepositPreBet](db, sql"select * from bets.DepositPreBet where RowId = ?", a.preBetId.get()).get()
+        profile db, "Allocate prebet", prebet, uint64 UrgentErrors, false:
+          let preBetId = allocatePreBet(db, preBet)
+          if preBetId.isErr():
+            raise new CatchableError
+
     return ok(balanceChange.get())
 
-proc formatDiscordString*(header : string, json : JsonNode) : string =
-  return &"""
-    {header}
-    ```json
-    {$json}
-    ```
-  """
+
 
 proc judgeAllDeposits*(client : BTCClient, db : DbConn) : HashSet[int] {.discardable, gcsafe.} =
   let rows = fastRowsTyped[UserDepositEvent](db, sql"""
@@ -243,7 +315,7 @@ proc judgeAllDeposits*(client : BTCClient, db : DbConn) : HashSet[int] {.discard
 
   let discordString = formatDiscordString("Judge Deposits Update: ", jsonData)
   sendMessageToDiscord(discordString, uint64 JobUpdates)
-  insertProfile(db, "Judge Deposits Job", t1, true, true, (discordString, uint64 JobUpdates), over, jsonData)
+  insertProfile(db, "Judge Deposits Job", t1, true, true, (discordString, uint64 JobUpdates), over, $jsonData)
 
   return good
 proc createWithdrawalInteraction*(db : DbConn, userRowId : int, target : int, gems : uint, depositType = NotCrypto ) : Result[UserWithdrawalEvent, QBetExceptions] =
@@ -397,8 +469,8 @@ proc validateAllSingleWithdrawal*(clients : CryptoClients, db : DbConn) : HashSe
 
   let discordString  = formatDiscordString("Single Withdrawals Update:", jsonData)
   sendMessageToDiscord(discordString, uint64 JobUpdates)
-  insertProfile(db, "Validate Single Withdrawal Job", start, true, true, (discordString, uint64 JobUpdates  ), over, jsonData)
 
+  insertProfile(db, "Validate Single Withdrawal Job", start, true, true, (discordString, uint64 JobUpdates  ), over, $jsonData)
 proc validateGroupWithdrawalBTC*(client : BTCClient, db : DbConn)  : Result[HashSet[int], QBetExceptions] {.gcsafe.} =
   let rows = db.getAllRows(sql"""
     SELECT uwe.rowid,
@@ -474,3 +546,8 @@ proc validateLogin*(db : DbConn, userName, email, password : string, aesKey = ge
     return err(IncorrectPassword)
   else:
     return ok(existingUser)
+
+when isMainModule:
+  let db = makeNewDbConn()
+  profile db, "test", 1, 0:
+    doAssert(1 != 1)

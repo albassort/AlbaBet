@@ -12,10 +12,14 @@ export options
 type Unix* = distinct uint64
 
 proc parsePostgresTime*(a : string) : DateTime =
-  echo a
+  let str =
+    if not a.contains("."):
+      a & ".0"
+    else:
+      a
   var year, month, day, hour, minute, second, microsecond: int
   var identifier: string
-  if scanf(a, "$i-$i-$i $i:$i:$i.$i", year, month, day, hour, minute, second, microsecond):
+  if scanf(str, "$i-$i-$i $i:$i:$i.$i", year, month, day, hour, minute, second, microsecond):
     return  dateTime(
                   year = year, month = Month(month), monthday = day,
                   second = second, hour = hour, minute = minute,

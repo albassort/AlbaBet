@@ -1,5 +1,5 @@
-<script>
-  import { Tooltip } from '@svelte-plugins/tooltips';
+<script lang="js">
+  import { events, stream } from 'fetch-event-stream';
   import { BarsOutline, UserSolid, ArrowLeftOutline } from 'flowbite-svelte-icons';
   import Router from './compnents/Router.svelte';
   import { user, scroll, cacheData, page } from './lib/store';
@@ -9,6 +9,7 @@
     callAPIGet,
     getApiPath,
     logOut,
+    newEventStreamsFetch,
     openEventSource,
     sleep,
     style,
@@ -54,8 +55,11 @@
   //  function disableScroll() {}
   console.log($user);
   let disableScroll = true;
+  let userEvents;
+  async function eventTest() {}
   $: hide_window(disableScroll);
   onMount(async () => {
+    console.log(document.cookie);
     Object.entries(style).forEach((x) => {
       document.documentElement.style.setProperty(`--${x[0]}`, x[1]);
     });
@@ -63,18 +67,30 @@
     let cache = localStorage.getItem('cache');
     if (cache !== 'undefined' && cache != 'null') {
       let cached = JSON.parse(cache);
-      if (cached.set == false) {
-        return;
-      }
       cacheData.set(cached);
       console.log(cached);
       user.set({ set: true, userInfo: cached.userInfo });
-      let userInfo = await callAPIGet('userinfo', popup, cached.token);
-      if (userInfo) {
-        cached.userInfo = userInfo.body;
-        cacheData.set(cached);
-        user.set({ set: true, userInfo: userInfo.body });
-      }
+      void callAPIGet('userinfo', popup, cached.token).then((userInfo) => {
+        if (userInfo) {
+          cached.userInfo = userInfo.body;
+          cacheData.set(cached);
+          user.set({ set: true, userInfo: userInfo.body });
+
+          void newEventStreamsFetch(
+            '/userevents',
+            {
+              method: 'GET',
+              headers: {},
+            },
+            (obj) => {
+              console.log(obj.old);
+            },
+          );
+          if (cached.set == false) {
+            return;
+          }
+        }
+      });
     } else {
       cacheData.set({ set: false });
       console.log('SETTING!!!');
@@ -119,6 +135,7 @@
     <div class={showErrorPopup ? 'show' : ''} id="exception-popup">
       {#if showErrorPopup}
         <div
+          id="popup-text"
           class={hasError ? 'error' : 'no-error'}
           in:fly={{ y: -10, delay: 20 }}
           out:fly={{ y: -10, delay: 20 }}
@@ -218,10 +235,12 @@
   }
 
   #top-padder {
-    height: 0.7rem;
   }
   #bottom-padder {
     height: 0.7rem;
+  }
+  #popup-text {
+    height: 3vh;
   }
   #exception-popup {
     text-align: center;
@@ -230,20 +249,17 @@
     width: 100%;
     transition: height 100ms;
     position: fixed;
-    layer: 999;
-    height: 0rem;
+    z-index: 999;
+    height: fit-content;
     top: 0;
     left: 0;
   }
   #exception-popup.show {
-    height: 5vh;
+    height: 20vh;
     opacity: 1;
   }
   #header {
-    z-index: 1;
     display: flex;
-    height: 15px;
-    gap: 2%;
     text-align: center;
     justify-content: center;
     align-items: center;
@@ -292,7 +308,6 @@
     font-weight: bold;
   }
   #true-body {
-    margin-top: 5vh;
     min-height: 85vh;
 
     border: solid black 1px;
@@ -324,7 +339,10 @@
     background-color: lightcoral;
   }
   nav {
+    height: 6vh;
     display: grid;
+    justify-content: center;
+    align-items: center;
     grid-template-columns: repeat(20, 1fr);
   }
   #user-info {

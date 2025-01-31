@@ -90,6 +90,7 @@
     "bits-ui": "^0.22.0",
     "carta-md": "^4.6.7",
     "felte": "^1.2.12",
+    "fetch-event-stream": "^0.1.5",
     "flowbite-svelte": "^0.47.4",
     "fzstd": "^0.1.1",
     "pako": "^2.1.0",

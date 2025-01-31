@@ -62,6 +62,7 @@ type
   DepositRequest = object
     depositMethod : WithdrawalMethod
     amount : uint
+    preBet : Option[PreBet]
   DepositResponse = object
     case withdrawalMethod: WithdrawalMethod
       of BTC:
@@ -155,28 +156,18 @@ keepAliveChannel.open()
 
 
 
-proc respondPreflight() : TableRef[string, string] =
+proc respondPreflight(a : Request) : TableRef[string, string] =
+  let origin =
+    if "Origin" notin a.headers:
+      "*"
+    else:
+      a.headers["Origin"]
   result = newTable({
-      "Access-Control-Allow-Origin" : "*",
+      "Access-Control-Allow-Credentials" : "true",
+      "Access-Control-Allow-Origin" : origin,
       "Access-Control-Allow-Methods": "POST, GET",
       "Access-Control-Allow-Headers": "Authorization, Content-Type"
   })
-
-proc procNameAux*(name:cstring): string =
-  let temp=($name).rsplit('_', 2)
-    #CHECKME: IMPROVE; the magic '4' chosen to be enough for most cases
-    # EG: bar_baz_9c8JPzPvtM9azO6OB23bjc3Q_3
-  if temp.len>=3 and temp[2].len < 4:
-    ($name).rsplit('_', 2)[0]
-  else:
-    # EG: foo_9c8JPzPvtM9azO6OB23bjc3Q
-    ($name).rsplit('_', 1)[0]
-
-template procName*: string =
-  var name2: cstring
-  {.emit: "`name2` = __func__;".}
-  procNameAux(name2)
-
 
 proc createHexStr(a : openArray[byte]) : string =
   for x in 0 .. a.high:
@@ -202,7 +193,8 @@ template logException[T](a : Request, b : ApiData, params : T,  bodyName = "", b
     echo (a.path, toJson params, bodyName, procName())
 
 proc makeJsonHeaders(a : Request, compressionMethod : var CompressionOptions) : TableRef[string, string] =
-  result = newTable({"Content-Type" : "application/json", "Access-Control-Allow-Origin" : "*"})
+  result = respondPreflight(a)
+  result["Content-Type"] = "application/json"
 
 
   if "Accept-Encoding" notin a.headers:
@@ -224,7 +216,7 @@ proc makeJsonHeaders(a : Request, compressionMethod : var CompressionOptions) : 
         of None:
           return
 
-template respondJson[T](a : Request, b : ApiData, successful : bool, params : T) =
+template respondJson[T](a : Request, b : ApiData, successful : bool, params : T, customHeaders : TableRef[string, string] = nil) =
   let response = makeResponse(successful, params)
   var compressionMethod : CompressionOptions
   var headers = makeJsonheaders(a, compressionMethod)
@@ -241,6 +233,9 @@ template respondJson[T](a : Request, b : ApiData, successful : bool, params : T)
         response
 
   headers["content-length"] = $(compressedResponse.len)
+  if customHeaders != nil:
+    for (key,pair) in customHeaders.pairs:
+      headers[key] = pair
   a.respond(200, compressedResponse, headers)
 
 proc makeResponse[T](successful : bool, a : T) : string =
@@ -260,8 +255,11 @@ proc onUncaughtException(a : Request, b : ApiData, e : ref Exception ) =
     ```
         {$e[]}
     ```
+
+    ```
     Request:
         {$a.headers}
+    ```
         """
   let jsonObject = %* {
       "path" : path,
@@ -270,17 +268,13 @@ proc onUncaughtException(a : Request, b : ApiData, e : ref Exception ) =
   }
   sendMessageToDiscord(discordMessage, uint64 UrgentErrors)
   insertProfile(b.db, processPath(a.path.path), now(), false, true,
-    (discordMessage, uint64 UrgentErrors), fromUnix(0), jsonObject)
+    (discordMessage, uint64 UrgentErrors), fromUnix(0),  $jsonObject)
 
-# proc insertProfile*(db : DbConn, blockName : string, timeStart : DateTime = now(), successful = false, discordMessageSent : bool = false,
-  # discordData = ("", uint64(0)), timeEnd = fromUnix(0), jsonParams = newJNull()) =
-  # a.respond(500, "")
+  a.respond(500, "")
 
 proc `%`(a : Unix) : JsonNode =
   newJInt(int(a))
 
-proc dumpHook(s : var string; v : DateTime) =
-  s = $(v.toTime().toUnix())
 
 proc parseIntFromParams(key : string, default : int, params : Table[string, string]) : int =
   let keyCaps = key.capitalizeAscii()
@@ -339,7 +333,7 @@ proc checkBarrer(a : Request, b : ApiData, close = true) : Option[User] =
   let row = b.db.getRow(sql"select UserRowId from private.TokenIssued where token = ? and UTC() between TimeIssued and TimeExpires and IsRevoked = false", jwtToken)
   if row[0] == "":
     if close:
-      a.respond(418, "Invalid Bearer", respondPreflight())
+      a.respond(418, "Invalid Bearer", respondPreflight(a))
     return none[User]()
   let user = getUserByRowid(b.db, parseInt row[0])
 
@@ -393,7 +387,7 @@ proc login(a : Request, b : ApiData) =
     try:
       (parseJson a.body).to(LoginRequest)
     except CatchableError as e:
-      a.respond(400, "Missing/Incorrect paramaters!", respondPreflight())
+      a.respond(400, "Missing/Incorrect paramaters!", respondPreflight(a))
       return
 
   var successful = false
@@ -443,7 +437,7 @@ proc login(a : Request, b : ApiData) =
     let attempt = insertPasswordAttempt(b.db, a.address, body.username, encryptedPassword.passwordCipher, encryptedPassword.ivCipher, body.email, a.headers)
     if attempt.isNone:
       echo "!"
-    a.respond(401, "", respondPreflight())
+    a.respond(401, "", respondPreflight(a))
     return
 
   let time = now().utc
@@ -481,8 +475,8 @@ proc login(a : Request, b : ApiData) =
   b.db.exec(sql"insert into private.UserLoginEvent(UserRowId, IpAddress, RequestHeader, LoginTokenRowId) Values(?,?,?, ?) ",
     user.userRowId, a.address, toJson(a.headers), codeRowId
   )
-
-  respondJson(a,b, true, response)
+  let customHeaders = {"Set-Cookie" : &"auth={token}; Path=/"}.newTable()
+  respondJson(a,b, true, response, customHeaders)
 
 proc register(a : Request, b : ApiData) =
   let body =
@@ -524,18 +518,18 @@ proc createWithdrawalTarget(a : Request, b : ApiData) =
         #do debug thing
       let valid = addressValidate.resultObject["isvalid"].getBool()
       if not valid:
-        a.respond(400, "Invalid BTC Address 4!", respondPreflight())
+        a.respond(400, "Invalid BTC Address 4!", respondPreflight(a))
         return
 
       let name = b.db.getRow(sql"select * from private.WithdrawalTargets where userRowId = ? and (name = ? or CryptoAddress = ?) and IsActive = true limit 1", verifiedUser.userRowId, body.name, body.address)
       # print name
       if name[0].len != 0:
-        a.respond(400, "Name/Address already taken by other target!", respondPreflight())
+        a.respond(400, "Name/Address already taken by other target!", respondPreflight(a))
         return
 
       let newWithdrawalTarget = addCryptoWithdrawalTarget(b.db, verifiedUser.userRowId, $(body.withdrawalMethod), body.address, body.name)
 
-      a.respond(200, "", respondPreflight())
+      a.respond(200, "", respondPreflight(a))
       return
 
 
@@ -546,18 +540,11 @@ proc createDepositEvent(a : Request, b : ApiData) =
   ApiJsonRequest[DepositRequest](a, b, body, verifiedUser)
 
   if 200 > body.amount:
-    a.respond(400, "Deposit amount must be at least 200 gems!",  respondPreflight())
+    a.respond(400, "Deposit amount must be at least 200 gems!",  respondPreflight(a))
     return
-  let deposit = createDepositInteraction(b.cryptoClients, b.db, body.depositMethod, verifiedUser, body.amount)
+  let deposit = createDepositInteraction(b.cryptoClients, b.db, body.depositMethod, verifiedUser, body.amount, body.preBet)
   if deposit.isErr():
-    #creates weird issues when dealloced if you don't do thios
-    sendMessageToDiscord(&"""
-        Crtiical Error! Failed to create deposit request. Request:
-        ```
-        {$a}
-        ```
-      """,  uint64  UrgentErrors)
-    a.respond(500, "", respondPreflight())
+    a.respond(400, $deposit.error(), respondPreflight (a))
     return
 
   let depositValid = deposit.get()
@@ -600,18 +587,18 @@ proc createWithdrawalEvent(a : Request, b : ApiData) =
     return
 
   if body.name.len > 64 or 3 > body.name.len:
-    a.respond(400, "Invalid name length!",  respondPreflight())
+    a.respond(400, "Invalid name length!",  respondPreflight(a))
 
   let target = b.db.getRow(sql"""select rowId from private.WithdrawalTargets where userRowId = ? and Name = ? and IsActive = true""",
     verifiedUser.userRowid, body.name
   )[0]
 
   if target.len == 0:
-    a.respond(400, "No withdrawal target found!",  respondPreflight())
+    a.respond(400, "No withdrawal target found!",  respondPreflight(a))
     return
   let request = createWithdrawalInteraction(b.db, verifiedUser.userRowId, parseInt target, body.amount, body.stratagy )
   if request.isErr():
-    a.respond(400, $request.error(),  respondPreflight())
+    a.respond(400, $request.error(),  respondPreflight(a))
     return
 
   let validRequest = request.get()
@@ -676,8 +663,6 @@ proc getUserData(a : Request, b : ApiData) =
 
   var message = KeepAlivePacket(packetType : Query)
   message.userRowId = verifiedUser.userRowId
-  message.message = "Someone just requested your data!"
-  keepAliveChannel.send(message)
 
   respondJson(a,b, true, response[])
 
@@ -761,7 +746,7 @@ proc manageKeepAliveConnections()  {.gcsafe, thread.}=
           requests.add(recv.msg)
 
     for msg in requests:
-      # echo msg
+      print connections.getAllRows(sql"select * from OpenConnection")
       case msg.packetType
         of NewConnection:
           echo "HERE"
@@ -813,8 +798,9 @@ proc manageKeepAliveConnections()  {.gcsafe, thread.}=
             connectionBase.add((&" and Path = '{msg.path}' "))
           if msg.ipAddress != "-1":
             connectionBase.add((&" and IpAddress = '{msg.ipAddress}' "))
-
+          echo connectionBase
           for row in connections.fastRows(sql(connectionBase)):
+            echo row
             let rowId = parseInt(row[0])
             try:
               sendEventSourceMessage(openConnections[rowid], msg.message)
@@ -849,7 +835,11 @@ proc meow() =
     var packet = KeepAlivePacket(packetType: Query)
     packet.message = toJson obj
     packet.path = "events"
+    packet.userRowId = 411
     echo obj
+    keepAliveChannel.send(packet)
+    packet.path = "userevents"
+
     keepAliveChannel.send(packet)
     sleep 1000
 
@@ -859,7 +849,6 @@ proc scheduledTasks() {.thread, gcsafe.} =
   db.exec(backupSchema)
   let b = init()
   let tasks = newScheduler()
-  echo validateGroupWithdrawalBTC(b.cryptoClients.btc, b.db)
   #Deposit Rqeuests
   tasks.every(cron(x/1, x, x, x, x)) do ():
     let usersToUpdate = judgeAllDeposits(b.cryptoClients.btc, b.db)
@@ -881,9 +870,7 @@ proc scheduledTasks() {.thread, gcsafe.} =
     let users = validateGroupWithdrawalBTC(b.cryptoClients.btc, b.db)
   {.gcsafe.}:
     tasks.start()
-
-
-
+let db = makeNewDbConn()
 var t : Thread[void]
 var t2 : Thread[void]
 var t3: Thread[void]
@@ -918,12 +905,7 @@ paths["getadmincode"] = generateAdminLoginCode
 
 var eventSourcePaths : HashSet[string]
 eventSourcePaths.incl("events")
-let eventSourceHeaders = newTable {
-  "Content-Type": "text/event-stream",
-  "Connection" : "Keep-Alive",
-  "Access-Control-Allow-Origin" : "*",
-  "Access-Control-Allow-Methods": "GET",
-}
+eventSourcePaths.incl("userevents")
 
 proc doStartupTasks() =
   let b = init()
@@ -942,6 +924,7 @@ when defined(regTest):
   echo "Regtest defined, making genration thread"
   var generationThread : Thread[BTCClient]
   createThread(generationThread,  generateThread, btcClient)
+
 doStartupTasks()
 let handler = initHandler[ApiData](init, paths, 12, onUncaughtException)
 let socket = newSocket()
@@ -956,11 +939,16 @@ while true:
     continue
   else:
     let req = request.get()
+    print req.headers
     if req.verb == HttpOptions:
-      req.respond(200, "", respondpreflight())
+      req.respond(200, "", respondPreflight(req))
       continue
     let path = processPath(req.path.path)
     if path in eventSourcePaths:
+
+      var eventSourceHeaders = respondPreflight(req)
+      eventSourceHeaders["Content-Type"] = "text/event-stream"
+
       if "Accept" notin req.headers or "Connection" notin req.headers:
         #Wrong content
         echo "2"
@@ -973,6 +961,7 @@ while true:
         req.respond(406, "")
         continue
       var message = new KeepAlivePacket
+
 
       req.respond(200, "body: hello", eventSourceHeaders, false)
 

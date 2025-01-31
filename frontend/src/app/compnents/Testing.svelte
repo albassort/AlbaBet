@@ -8,7 +8,8 @@
   import Deposit from './Deposit.svelte';
 
   import { fade, fly, scale, slide } from 'svelte/transition';
-  import { sleep, getApiPath } from '@app/lib/consts';
+  import { sleep, getApiPath, newEventStreamsFetch } from '@app/lib/consts';
+  import { cacheData } from '@app/lib/store';
   import { onMount } from 'svelte';
   import CheckBox from './constituent/CheckBox.svelte';
   let dataLeft = '23498ewroihjdfoilgjdriloghsefq';
@@ -62,13 +63,25 @@
   }
   let delay = 500;
   let q = [];
-  onMount(async () => {
-    let es = new EventSource(getApiPath() + '/events');
-    es.onmessage = async (x) => {
-      let jsonData = await JSON.parse(x.data); // Logs the message data
-      // console.log(q);
-      q.push(jsonData);
-    };
+  let unsubscribe = () => {};
+  onMount(() => {
+    unsubscribe = cacheData.subscribe((x) => {
+      if (x === undefined) {
+        return;
+      }
+      void newEventStreamsFetch(
+        '/events',
+        {
+          method: 'GET',
+          headers: { Authorization: 'HEHE LOOOLLS' },
+        },
+        (obj) => {
+          q.push(obj);
+          console.log(obj.old);
+        },
+      );
+      unsubscribe();
+    });
   });
   async function doTHing() {
     while (true) {
@@ -681,7 +694,6 @@
     width: 40vw;
     height: 70vh;
     overflow-y: scroll;
-    padding: 20px;
     margin: 10px;
   }
   .bet-selection {
@@ -698,7 +710,6 @@
     min-width: 100px;
     max-width: 250px;
     font-family: monospace;
-    margin-right: 5px;
     font-size: 15px;
   }
   #total-box p5 {

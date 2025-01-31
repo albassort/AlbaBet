@@ -28,7 +28,6 @@ type
     isAdminProtected* : bool
     pgpPubKey* : Option[string]
     SpecialRoles* : seq[string]
-
   UserDepositEvent* = object
     rowId* : int
     userRowId* : int
@@ -41,7 +40,8 @@ type
     resultGems* : uint64
     finished* : bool
     expired* : bool
-    TimeEnded* : Option[DateTime]
+    timeEnded* : Option[DateTime]
+    preBetId* : Option[int]
   UserWithdrawalEvent* = object
     rowId* : int
     userRowId* : int
@@ -97,11 +97,17 @@ type
     InvalidChoice,
     InvalidMatch,
     UnkownError
-
-
   PortableException* = object
     message* : string
     foundException* : Exception
+  DepositPreBet* = object
+    rowid*: int64
+    timecreated*: DateTime
+    matchId*: int64
+    userRowId*: int64
+    choiceIndex*: int64
+    gemsBet*: uint64
+    betId* : Option[int]
 
 template formPortableException() : PortableException =
   let e = getCurrentException()
@@ -110,7 +116,9 @@ template formPortableException() : PortableException =
 
 proc makeNewDbConn*() : DbConn =
   return db_postgres.open("/run/postgresql", "new_user", "password", "qbet")
-
+const preBetInsert = sql"""
+    insert into bets.DepositPreBet(MatchId, UserRowid, ChoiceIndex, GemsBet) VALUES (?,?,?,?) returning rowid
+"""
 const UsernameInsert = sql"""insert into private.Users(
                 DisplayName,
                 UserName,
@@ -179,13 +187,13 @@ insert into Profiling.GeneralProfile(
     BlockName, TimeStart,
     Params, TimeEnd,
     Successful, DiscordMessageSent,
-    DiscordMessage, DiscordChannel
+    DiscordMessage, DiscordChannel, ExceptionText
 ) VALUES
 (
 ?, to_timestamp(?) AT TIME ZONE 'UTC',
 NULLIF(?, '{}'::jsonb), to_timestamp(?) AT TIME ZONE 'UTC',
 ?, ?,
-NULLIF(?, ''), NULLIF(?, 0::decimal)
+NULLIF(?, ''), NULLIF(?, 0::decimal), NULLIF(?, '')
 )
 
 """
@@ -207,7 +215,7 @@ const getUserGemsPrepared = sql"select Gems from private.UserData where RowId = 
 const insertOutgoingTransaction = sql"""
 insert into private.OutgoingTransaction
 (WithdrawalEventId, PriceUsdATOTS, CoinType,
-CoinValue, ValueUsd, TransactionId,
+CoinValue, ValueUsd, TransactionId
 ValueUsdAtGeneration, FeeValueUsd)
 VALUES (?, ?, ?,    ?, ?, ?,   ?, ?) returning RowId
 """
@@ -217,15 +225,15 @@ insert into private.TransactionData(Fee, NumberOfOutputs, Transaction, TxId, Out
 """
 
 const depositEvent = sql"""INSERT INTO private.UserDepositEvent
-  (userRowId, TimeStarted, receivingAddress, CoinType, PriceUsdATOTS, ValueATOTS, DepositAmount, ResultGems)
-  Values(?, UTC(), ?, ?, ?, ?, ?, ?) RETURNING RowId
+  (userRowId, TimeStarted, receivingAddress, CoinType, PriceUsdATOTS, ValueATOTS, DepositAmount, ResultGems, preBetId)
+  Values(?, UTC(), ?, ?, ?, ?, ?, ?, NULLIF(?, -1)) RETURNING RowId
   """
 
 const insertMatch = sql"""
     insert into bets.Match(
 
-    Title, Description, Options, NumberOfOptions,CommissionPercent)
-    Values (?,?,?,?,?) returning rowid"""
+    Title, Description, Options, NumberOfOptions,CommissionPercent, TimeToClose)
+    Values (?,?,?,?,?,?) returning rowid"""
 
 const allocateBetPrepared = sql"select AllocateBet(?,?,?,?)"
 
@@ -308,8 +316,8 @@ proc getGemConversionRate*(db : DbConn) : float =
 proc setWithdrawalState*(db : DbConn, id : int, isComplete : bool, isActive = true) : Result[int, PortableException] =
   ok parseInt db.getRow(setWithdrawalStatePrepared, isComplete, isActive, id )[0]
 
-proc insertUserDepositEvent*(db : DbConn, userRowId : int, newAddress, coinType : string, currentPrice, depositAmount : float, resultGems : int) : Result[int, PortableException]  =
-    ok parseInt db.getRow(depositEvent, userRowId, newAddress, coinType, currentPrice, depositAmount*currentPrice, depositAmount, resultGems)[0]
+proc insertUserDepositEvent*(db : DbConn, userRowId : int, newAddress, coinType : string, currentPrice, depositAmount : float, resultGems : int, preBetId : int = -1) : Result[int, void]  =
+  ok parseInt db.getRow(depositEvent, userRowId, newAddress, coinType, currentPrice, depositAmount*currentPrice, depositAmount, resultGems, preBetId)[0]
 
 
 proc `$`[T](a : seq[T]) : string =
@@ -320,13 +328,13 @@ proc dollarSqlite*[T](a : seq[T]) : string =
   result = "("
   result.add(a.join(","))
   result.add(")")
-proc createNewMatch*(db : DbConn, title, description : string, choices : seq[string], commission : float) : Option[int] =
-  return some parseInt db.getRow(insertMatch, title, description, $choices, choices.len, commission)[0]
+proc createNewMatch*(db : DbConn, title, description : string, choices : seq[string], commission : float, timeToClose : Time) : Option[int] =
+  return some parseInt db.getRow(insertMatch, title, description, $choices, choices.len, commission,  timeToClose.utc())[0]
 
 proc generateRandomBets*(db : DbConn, MatchId,  choiceIndexLength : uint) =
   db.exec(generateRandomBetsPrepared, MatchId, choiceIndexLength)
 
-proc allocateBet*(db : DbConn, userId, matchId, choiceIndex : int, gems : uint) : Result[void, DbExceptions] =
+proc allocateBet*(db : DbConn, userId, matchId, choiceIndex : int, gems : uint) : Result[int, DbExceptions] =
   let enumResult = parseInt db.getRow(allocateBetPrepared, userId, matchId, choiceIndex, gems)[0]
 
   case enumResult
@@ -340,10 +348,16 @@ proc allocateBet*(db : DbConn, userId, matchId, choiceIndex : int, gems : uint) 
       return err InvalidMatch
     of -5:
       return err UnkownError
-    of 1:
-      return ok()
     else:
-      return err UnkownError
+      if enumResult >=   1:
+        return ok(enumResult)
+      else:
+        return err UnkownError
+
+proc allocatePreBet*(db : DbConn, a : DepositPreBet) : Result[int, DbExceptions] =
+  result = allocateBet(db, a.userRowId, a.matchId, a.choiceIndex, a.gemsBet)
+  if result.isOK():
+    db.exec(sql"UPDATE bets.DEPOSITPREBET SET BetId = ? where RowId = ?", result.get(), a.rowid)
 
 proc endMatch*(db : DbConn, matchId, winningChoice : int) : Result[int, void] =
   let matchData = db.getRow(sql"select * from bets.Match where rowId = ?", matchId)
@@ -372,7 +386,8 @@ proc endMatch*(db : DbConn, matchId, winningChoice : int) : Result[int, void] =
   if matchdata[^2] == "":
     db.exec(sql"UPDATE bets.Match SET isComplete = true, TimeEnded = UTC() where rowId = ?;", matchId )
   else:
-    db.exec(sql"UPDATE bets.Match SET isComplete = true where rowId = ?;, matchId")
+    db.exec(sql"UPDATE bets.Match SET isComplete = true where rowId = ?", matchId)
+
 
   let matchResultRowId = parseInt db.getRow(sql"""
       insert into bets.MatchResult(
@@ -439,6 +454,7 @@ proc getMatchData(db : DbConn, matchId : int, choiceIdToName : var TableRef[int,
 
 proc estimateReturn*(db : DbConn, gems : uint, matchIndex, choiceIndex : uint) : int =
   var indexToName = newTable[int, string]()
+  echo ("MATCHINDEX:", matchIndex)
   let metaData = getMatchData(db, int matchIndex, indexToName)
   let nameIndex = indexToName[int choiceIndex]
   let meta = metaData[nameIndex]
@@ -446,14 +462,29 @@ proc estimateReturn*(db : DbConn, gems : uint, matchIndex, choiceIndex : uint) :
   let boosted = float(gems)*meta.returnRate
   return int(boosted)
 
-proc insertProfile*(db : DbConn, blockName : string, timeStart : DateTime = now(), successful = false, discordMessageSent : bool = false,
-  discordData = ("", uint64(0)), timeEnd = fromUnix(0), jsonParams = newJNull()) =
+proc validateBet*(db : DbConn, userId : int, matchId : uint, choiceIndex : uint) : bool =
+  let row = db.getRow(sql"select * from bets.OpenMatches where Rowid = ?", matchId)
+  if row[0] == "":
+    return false
 
-  let jsonData =
-    if jsonParams == newJNull():
-      "{}"
-    else:
-      $jsonParams
+  let match = db.getRow(sql"select choiceIndex from bets.pots where userrowid = ? and matchId = ?", userId, matchId)
+  if match[0] != "":
+    if parseUint(match[0]) != choiceIndex:
+      return false
+
+  let preBet = db.getRow(sql"select choiceIndex from bets.DepositPreBet where userrowid = ? and matchId = ?", userId, matchId)
+
+  if preBet[0] != "":
+    if parseUInt(preBet[0]) != choiceIndex:
+      return false
+
+  return true
+
+proc insertPreBet*(db : DbConn, matchId, userRowId, choiceIndex : int, gemsBet : uint64) : int =
+
+  parseInt db.getRow(preBetInsert, matchId, userRowId, choiceIndex, gemsBet)[0]
+proc insertProfile*(db : DbConn, blockName : string, timeStart : DateTime = now(), successful = false, discordMessageSent : bool = false,
+  discordData = ("", uint64(0)), timeEnd = fromUnix(0), jsonData : string, exceptionText = "") =
 
   let timeEndedStr =
     if timeEnd.toUnix() == 0:
@@ -468,11 +499,13 @@ proc insertProfile*(db : DbConn, blockName : string, timeStart : DateTime = now(
     blockName, startTime,
     jsonData, timeEndedStr,
     successful, discordMessageSent,
-    discordData[0], discordData[1])
+    discordData[0], discordData[1], exceptionText)
 
   echo "!"
   #db.exec(insertGeneralProfile)
 
 when isMainModule:
   let db = makeNewDbConn()
-  insertProfile(db, "TestBlock", now(), true, false)
+  echo db.getRow(sql"select * from bets.match where rowid = 8")
+  let matchData = getRowTyped[Match](db, sql"select * from bets.match where rowId = ?", 8).get()
+  echo matchData
