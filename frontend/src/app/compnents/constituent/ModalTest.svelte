@@ -1,6 +1,7 @@
 <script>
   import { fade, fly } from 'svelte/transition';
   import { scroll } from '../../lib/store';
+  import { cubicOut, elasticOut } from 'svelte/easing';
 
   export let showModal = false;
   function run() {
@@ -14,7 +15,7 @@
 </script>
 
 {#if showModal}
-  <div in:fly id="content">
+  <div in:fly out:fade={{ delay: 50, duration: 150, easing: cubicOut }} id="content">
     <slot></slot>
   </div>
   <button

@@ -72,13 +72,19 @@ createThread(generateThread, doGenerateThread)
 var choiceConvert = initTable[User.userRowId, int]()
 var matchId = 0
 var matchJudgeId = 0
+import std/base64
+
+let time =  nowUtc() + 20000
+# const pfp = staticRead("../tempassets/mario.jpg").encode()
+# echo pfp
+# let newMatch = createNewMatch(db, "TEST!", "LOLE", @["Really Cool Guy1", "Really Cool Guy2"], @[pfp, pfp], 5.0, time)
+# quit()
 echo "start!"
 echo loadWallet(client, "user")
 suite "Database":
-
   test "Bet Creation Test":
-    let time = fromUnix((int now().utc.toUnix()) + 20000)
-    let newMatch = createNewMatch(db, "TEST!", "LOLE", @["pizza", "pasta"], 5.0, time)
+    let time = nowUtc() + 20000
+    let newMatch = createNewMatch(db, "TEST!", "LOLE", @["pizza", "pasta"], @["!", "1"], 5.0, time)
     check newMatch.isSome()
     matchId = newMatch.get()
     echo matchId

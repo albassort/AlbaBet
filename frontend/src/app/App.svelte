@@ -2,7 +2,7 @@
   import { events, stream } from 'fetch-event-stream';
   import { BarsOutline, UserSolid, ArrowLeftOutline } from 'flowbite-svelte-icons';
   import Router from './compnents/Router.svelte';
-  import { user, scroll, cacheData, page } from './lib/store';
+  import { user, scroll, cacheData, page, betMeta } from './lib/store';
   import A from './compnents/constituent/A.svelte';
   import {
     callAPI,
@@ -26,8 +26,9 @@
   import WithdrawalModal from './compnents/WithdrawalModal.svelte';
   import Partners from './compnents/Partners.svelte';
   import Login from './compnents/Login.svelte';
-  import Testing from './compnents/Testing.svelte';
   import { Li } from 'flowbite-svelte';
+  import BetMain from './compnents/BetMain.svelte';
+  import UserProfile from './compnents/UserProfile.svelte';
 
   let mainHeight = 84;
   let currentUrl = window.location.href;
@@ -59,13 +60,18 @@
   async function eventTest() {}
   $: hide_window(disableScroll);
   onMount(async () => {
-    console.log(document.cookie);
     Object.entries(style).forEach((x) => {
       document.documentElement.style.setProperty(`--${x[0]}`, x[1]);
     });
+    await callAPIGet('getmatches', popup).then((metadata) => {
+      betMeta.set(metadata.body);
+    });
+    console.log($betMeta);
+    console.log(document.cookie);
     console.log('set');
     let cache = localStorage.getItem('cache');
-    if (cache !== 'undefined' && cache != 'null') {
+    console.log(cache);
+    if (cache !== 'undefined' && cache != 'null' && cache !== null) {
       let cached = JSON.parse(cache);
       cacheData.set(cached);
       console.log(cached);
@@ -91,6 +97,7 @@
           }
         }
       });
+      console.log($betMeta);
     } else {
       cacheData.set({ set: false });
       console.log('SETTING!!!');
@@ -122,8 +129,9 @@
     '/login/': Login,
     '/TOS': TOS,
     '/ManageGems/': ManageGems,
-    '/': Testing,
+    '/match': BetMain,
     '/Partnerships': Partners,
+    '/UserInfo': UserProfile,
   };
   window.addEventListener('popstate', (e) => {
     page.set(window.location.pathname);
@@ -146,21 +154,21 @@
     </div>
     <div id="top-padder"></div>
     <nav>
-      <div id="logo">
-        <img alt="logo" src={logo} />
-      </div>
+      <div id="logo"></div>
       <div id="header">
         <a>Bet</a>
       </div>
       <div id="user-info">
-        {#if $user.set}
+        {#if $user.userInfo !== undefined}
           <div id="gems">
-            <a>60000 Gems </a>
+            <p4>{$user.userInfo.gems} GEMS'</p4>
           </div>
           <div>
             {#if $user.userInfo.displayName !== undefined}
               <div id="display-name" on:click={() => (showUserMenu = !showUserMenu)}>
-                {$user.userInfo.displayName}
+                <div id="username">
+                  {$user.userInfo.displayName}
+                </div>
                 <div id="bar-outline">
                   <BarsOutline />
                 </div>
@@ -263,7 +271,7 @@
     text-align: center;
     justify-content: center;
     align-items: center;
-    grid-column: 5 / 17;
+    grid-column: 7 / 15;
   }
   #logo {
     display: flex;
@@ -339,24 +347,41 @@
     background-color: lightcoral;
   }
   nav {
-    height: 6vh;
+    height: 3vw;
     display: grid;
     justify-content: center;
     align-items: center;
     grid-template-columns: repeat(20, 1fr);
   }
   #user-info {
-    height: 15px;
+    height: fit-content;
+    white-space: nowrap;
+    font-size: 1.2vw;
+
     display: flex;
 
     text-align: center;
     justify-content: center;
     align-items: center;
-    grid-column: 17 / 21;
+    grid-column: 15 / 21;
     gap: 10px;
   }
   #gems {
-    text-align: left;
+    display: block;
+    overflow: hide;
+    text-overflow: ellipsis;
+    text-align: center;
+    justify-content: center;
+    align-items: center;
+    height: 100%;
+    width: 40%;
+
+    font-family: monospace;
+  }
+  #gems * {
+    height: 70%;
+    margin-bottom: auto;
+    margin-top: auto;
   }
   #login {
     text-align: right;
@@ -405,24 +430,31 @@
     font-size: 10px;
     margin-left: 7px;
   }
+  #username {
+    display: block;
+    max-width: 500px;
+    max-height: 100px;
+    overflow: scroll;
+  }
   #display-name {
     display: flex;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     vertical-align: center;
-
+    text-overflow: ellipsis;
     text-align: center;
-    justify-content: center;
+    justify-content: space-between;
     align-items: center;
   }
 
   #bar-outline {
     margin-left: 4px;
     display: flex;
-    width: 35px;
+    height: 1.9vw;
     vertical-align: center;
   }
-  #user-info {
-    font-size: 20px;
-  }
+  /* font-size: 20px;
+  }*/
   a {
     font-size: 20px;
   }

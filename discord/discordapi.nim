@@ -42,7 +42,8 @@ proc discordMesageThread(a : (string, cint)) =
   createThread(t, createDiscordThread, port)
 
   socket.connect("127.0.0.1", Port(port))
-  doAssert(sendDiscordEvent(socket, SET_TOKEN, token) == good)
+  when not defined(offline):
+    doAssert(sendDiscordEvent(socket, SET_TOKEN, token) == good)
   while (true):
     let discordMessage = discordMessageChannel.tryRecv
     if not discordMessage.dataAvailable:

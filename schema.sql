@@ -62,19 +62,27 @@ create table private.Users (
 
 create table bets.Match (
     RowId SERIAL PRIMARY KEY,
+    MatchId UUID not null default uuid_generate_v1mc(),
     Title varchar(64) not null,
     Description text not null,
     TimeCreated TIMESTAMP not null default UTC(),
     TimeToOpen TIMESTAMP default UTC(),
     IsComplete bool not null default false,
     Options varchar(64)[] not null,
+    -- Base 64 images
+    OptionsImages text[] not null,
     NumberOfOptions Integer not null,
     TimeToClose timestamp not null,
     CommissionPercent decimal not null,
+    -- TODO: Add custom html content?
+    IsActive bool default true not null,
     CONSTRAINT CheckLength Check (
         array_length(Options, 1) = NumberOfOptions
-    )
-    Constraint TimeToClose > TimeToOpen
+    ),
+    constraint CheckImagesLength Check(
+        array_length(Options, 1) = NumberOfOptions
+    ),
+    Constraint IsOpen Check (TimeToClose > TimeToOpen)
 );
 
 create view bets.OpenMatches as (
@@ -88,6 +96,9 @@ create table bets.Pots(
     UserRowId Integer references private.Users (RowId) not null,
     ChoiceIndex int not null,
     GemsBet Decimal not null,
+    Anonymous bool default false not null,
+    Pinned bool default false not null,
+    PinnedLength int default 0 not null,
     CONSTRAINT PositiveGems Check (
         GemsBet >= 1
     ),

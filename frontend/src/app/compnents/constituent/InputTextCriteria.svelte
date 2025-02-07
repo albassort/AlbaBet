@@ -29,7 +29,8 @@
   </div>
   <div class="criteria-box">
     {#each criteria.options as obj, i}
-      <small class={obj.result != 0 ? 'right' : 'wrong'}>{obj.text}</small>
+      <p3 class={obj.result != 0 ? 'right' : 'wrong'}>{obj.text}</p3>
+
       <br />
     {/each}
   </div>
@@ -40,7 +41,7 @@
     display: flex;
     flex-direction: column;
     border: 1px solid black;
-    height: 2rem;
+    height: 3rem;
     justify-content: center;
     padding-right: 0.5rem;
     border-radius: 8px;
@@ -55,10 +56,9 @@
     transition: margin-left, 150ms;
   }
   .input-wrapper label.label-shown {
-    font-size: 9px;
+    font-size: 12px;
     margin-left: 0.5rem;
-    margin-bottom: 0.1rem;
-
+    margin-bottom: 0.3rem;
     height: 30%;
     visibility: visible;
   }
@@ -67,16 +67,14 @@
     height: 33%;
     all: unset;
     padding-left: 0.5rem;
+    font-size: 19px;
   }
   .criteria-box {
-    display: flexbox;
-    gap: 1px;
+    margin-top: 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
     line-height: 0.8;
-  }
-  small {
-    font-weight: initial;
-    font-style: italic;
-    font-size: 9px;
   }
   .wrong {
     color: red;

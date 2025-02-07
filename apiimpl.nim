@@ -194,7 +194,8 @@ proc formatDiscordString*[T](header : string, json : JsonNode | string | T) : st
     ```
   """
 
-
+proc nowUtc*() : int64 =
+  now().utc().toTime().toUnix()
 
 template profile*[T](db : DbCOnn, blockName : string, params : T,
                     discordChannel : uint64, sendOnNoError = false, body : untyped) =

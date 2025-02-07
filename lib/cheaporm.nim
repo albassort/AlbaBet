@@ -6,6 +6,7 @@ import std/options
 import std/uri
 import tables
 import strscans
+import std/typetraits
 import ../btc/src/NimBTC
 import db_connector/db_postgres
 export options
@@ -138,3 +139,26 @@ proc convertQueryToObject*[T](a : Table[string, string]) : T =
         y = none(y.T)
     else:
       {.error: "This function only handles option[T]".}
+
+# iterator getAllRowedMultiTyped*[T: seq[typedesc]](db : DbConn, query : SqlQuery, args: varargs[string, `$`]) : T=
+#   var splitPoses = newSeq[int](T.len-1)
+#   var paramLengthsInit = false
+#   var count = 0
+#   for row in db.fastRows(query, args):
+#     if not paramLengthsInit:
+#       for x in 0 .. row.high:
+#         if row[x] == "->":
+#           echo splitPoses
+#           echo  ("COUNT", count)
+#           splitPoses[count] = x-1
+#           count+=1
+#       paramLengthsInit = true
+#     var prev = 0
+#     for x in 0 .. T.tuplelen-2:
+#       let pos = splitPoses[x]
+#       let split = row[prev .. pos]
+#       echo convertRow[T[x]](split)
+
+#       prev = pos
+
+#     echo convertRow[T[^1]](row[prev+2 .. ^1 ])

@@ -64,6 +64,13 @@
     }
   }
   $: btcStrinify(amount);
+  export let preBet = true;
+  export let preBetObj = {
+    betId: 0,
+    choiceName: 'Name1',
+    totalPreBet: 270,
+    totalDeposit: 220,
+  };
 </script>
 
 <div id="container">
@@ -71,12 +78,38 @@
     <div id="top-box">
       <h4>Purchase Gems</h4>
       <p4>Amount To Purchase: {amount} gems</p4>
-      <div id="total-box">
+      <div class="total-box">
         <p5>Total: </p5>
         <p5 id="coin-total">{btcstr}</p5>
       </div>
     </div>
-    <div class="mid-break" />
+
+    {#if preBet}
+      <div class="pre-bet-purchase">
+        <h3 style="margin : 0">Prebet Purchase For {preBetObj.choiceName}</h3>
+        <p3
+          >Prebet is a type of deposit, where, as soon as funds are recieved, they are automatically
+          bet on your desired target
+        </p3>
+        <br />
+        <p3>
+          If the bet closes before the deposit is complete, the gems will be added to your balance
+        </p3>
+        <br />
+        <p3> All values below are pre-commission </p3>
+        <br style="margin: 10px" />
+        <div class="total-box prebet">
+          <p5>Total Gems Bet: </p5>
+          <p5 id="coin-total">{preBetObj.totalPreBet}</p5>
+        </div>
+        <div class="total-box prebet">
+          <p5>Total Purchasing Now: </p5>
+          <p5 id="coin-total">{preBetObj.totalDeposit}</p5>
+        </div>
+      </div>
+    {:else}
+      <div class="mid-break" />
+    {/if}
     <div id="payment-button">
       <button id="BTC-Button">
         <img alt="BTCBUTTON" src={BTCButton} />
@@ -85,7 +118,6 @@
     <div class="mid-break" />
     <div id="lower">
       <InputNumber bind:value={amount} min={200} max={4000000} placeholder="Gem Amount" />
-      <small>This is equal to {amount * 567} SAT</small>
 
       <div id="qr">
         {#if svg !== undefined}
@@ -98,7 +130,8 @@
             <Copyable text={currentRequest.body.address} />
           </div>
           <p3
-            >^ Deposit {currentRequest.body.amountBTC} BTC to the wallet above in order to recieve {amount}
+            >Deposit <bold>{currentRequest.body.amountBTC}</bold> BTC to the wallet above in order
+            to recieve {amount}
             gems!</p3
           >
         {/if}
@@ -140,12 +173,13 @@
     height: 50px;
     grid-template-columns: 1fr 1fr 1fr 1fr;
   }
-  #total-box {
+  .total-box {
     margin-left: auto;
     display: flex;
     display: flex;
     justify-content: space-between;
     align-items: center;
+    max-width: 400px;
     min-width: 235px;
     font-family: monospace;
     margin-right: 5px;
@@ -166,7 +200,7 @@
   #container {
     padding: 10px;
     padding-top: 20px;
-    max-height: 75vh;
+    max-height: 90vh;
     width: 85vw;
     gap: 10px;
     display: block;
@@ -205,6 +239,7 @@
     justify-content: center;
     align-content: center;
     gap: 0.5vw;
+    font-size: 20px;
   }
   #submit * {
     margin-left: auto;
@@ -223,5 +258,23 @@
 
   :global(#qr path.glowInner) {
     stroke: #ffffff;
+  }
+  .pre-bet-purchase {
+    display: block;
+    min-height: 10vh;
+    background: repeating-linear-gradient(
+      50deg,
+      var(--HighlightTone0),
+      var(--HighlightTone0) 1px,
+      transparent 10px,
+      transparent 90px
+    );
+    border: 1px solid var(--SpacerTone);
+    margin-top: 1vh;
+    padding-top: 1vh;
+    margin-bottom: 2vh;
+  }
+  .total-box.prebet {
+    margin-left: 0px;
   }
 </style>

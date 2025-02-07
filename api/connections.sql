@@ -4,5 +4,6 @@ create table OpenConnection (
     Path text not null,
     IpAddress text not null,
     userId int,
+    Query JSON,
     token text
 );

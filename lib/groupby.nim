@@ -15,3 +15,11 @@ func groupBy*[A,B,C](a : openArray[A],
       result[bOfX] = @[cOfX]
     else:
       result[bOfX].add(cOfX)
+
+func keyVal*[A,B,C](a : openArray[A],
+        b : proc(a : A) : B {.closure.},
+        c : proc(a : A) : C {.closure.}) : Table[B, C] {.inline, effectsOf: b, effectsOf: c.} =
+  for x in a:
+    let bOfX = b(x)
+    let cOfX = c(x)
+    result[bOfX] = cOfX

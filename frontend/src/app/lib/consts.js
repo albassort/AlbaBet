@@ -7,6 +7,8 @@ import { get, writable } from 'svelte/store';
 let styles = {
   main: {
     BackTone0: '#000720',
+
+    HighlightTone0: '#001240',
     BackTone1: '#0C1C3F',
     HighlightTone1: '#3A3E50',
     BackTone2: '#1F2B46',
@@ -129,7 +131,7 @@ export async function callAPIGet(endPoint, showPopup) {
   );
 }
 
-export async function newEventStreamsFetch(endPoint, options, callback) {
+export async function newEventStreamsFetch(endPoint, options, callback, abort) {
   let cache = get(cacheData);
   let token;
   if (cache !== undefined) {
@@ -146,6 +148,7 @@ export async function newEventStreamsFetch(endPoint, options, callback) {
   }
 
   let events = await stream(getApiPath() + endPoint, options);
+
   for await (let event of events) {
     console.log(event.data);
     let data = JSON.parse(event.data);

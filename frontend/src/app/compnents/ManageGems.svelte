@@ -20,7 +20,7 @@
   import { changePage } from '@app/lib/consts';
   export let popup;
   let showWithdrawalModal = false;
-  let showDepositModal = false;
+  let showDepositModal = true;
   let showDeposit = true;
   function formatTime(time) {
     var date = new Date(time * 1000);
@@ -30,6 +30,13 @@
     if (!$user.set) {
     }
   });
+  export let preBet = true;
+  export let preBetObj = {
+    betId: 0,
+    choiceName: 'Name1',
+    totalPreBet: 270,
+    totalDeposit: 220,
+  };
 </script>
 
 <div id="big-container">

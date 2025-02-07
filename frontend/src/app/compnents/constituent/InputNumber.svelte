@@ -49,7 +49,7 @@
     flex-direction: column;
     border: 1px solid black;
     width: 100%;
-    height: 2rem;
+    height: 3rem;
     justify-content: center;
     text-align: left;
     border-radius: 8px;
@@ -64,16 +64,17 @@
     transition: margin-left, 150ms;
   }
   .input-wrapper label.label-shown {
-    font-size: 9px;
+    font-size: 12px;
+    margin-bottom: 0.3rem;
     margin-left: 0.5rem;
-
     height: 30%;
     visibility: visible;
   }
 
   .input-wrapper input {
-    height: 33%;
     all: unset;
+    font-size: 20px;
+
     padding-left: 0.5rem;
   }
 </style>

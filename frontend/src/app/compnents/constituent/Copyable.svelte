@@ -1,5 +1,4 @@
 <script>
-
   import { FileCopyAltSolid, CheckOutline } from 'flowbite-svelte-icons';
   import { fade } from 'svelte/transition';
   export let text;
@@ -38,7 +37,7 @@
 </div>
 
 <style>
-  :global(svg) {
+  :global(#icon svg) {
     stroke-dasharray: 400;
     stroke-dashoffset: 400;
     animation: draw 3s ease forwards;
@@ -67,6 +66,6 @@
     cursor: grabbing;
   }
   copyable {
-    font-size: 0.9rem;
+    font-size: inherit;
   }
 </style>

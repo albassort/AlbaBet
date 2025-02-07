@@ -65,16 +65,20 @@ type
     name* : string
     isActive* : bool
   Match* = object
-    rowId : int
-    title : string
-    description : string
-    timeCreated : DateTime
-    timeToOpen : DateTime
-    isComplete : bool
-    options : seq[string]
-    numOfOptions : int
-    timeEnded : Option[DateTime]
-    ComissionPercentage : float
+    rowId* : int
+    matchId* : string
+    title* : string
+    description* : string
+    timeCreated* : Unix
+    timeToOpen* : Unix
+    isComplete* : bool
+    options* : seq[string]
+    # Base64
+    optionsImages* : seq[string]
+    numOfOptions* : int
+    timeEnded* : Unix
+    commissionPercentage* : float
+    isActive* : bool
   MatchMetaData* = object
     percentageOfTotal : float
     returnRate : float
@@ -108,7 +112,16 @@ type
     choiceIndex*: int64
     gemsBet*: uint64
     betId* : Option[int]
-
+  Pots* = object
+      rowid*: int64
+      timecreated*: DateTime
+      matchid*: int64
+      userrowid*: int64
+      choiceindex*: int64
+      gemsbet*: float64
+      anonymous*: bool
+      pinned*: bool
+      pinnedlength*: int64
 template formPortableException() : PortableException =
   let e = getCurrentException()
   let msg = getCurrentExceptionMsg()
@@ -157,7 +170,7 @@ const setDepositState = sql"""
       SET
           Finished = ?,
           Expired = ?,
-          TimeEnded = timezone('UTC', NOW())
+          TimeEnded = UTC()
       WHERE RowId = ? returning RowId
   """
 
@@ -232,8 +245,11 @@ const depositEvent = sql"""INSERT INTO private.UserDepositEvent
 const insertMatch = sql"""
     insert into bets.Match(
 
-    Title, Description, Options, NumberOfOptions,CommissionPercent, TimeToClose)
-    Values (?,?,?,?,?,?) returning rowid"""
+    Title, Description, Options, OptionsImages, NumberOfOptions,CommissionPercent, TimeToClose)
+    Values (?,?,?,?,? ,?,  TO_TIMESTAMP(?)
+
+
+    ) returning rowid"""
 
 const allocateBetPrepared = sql"select AllocateBet(?,?,?,?)"
 
@@ -328,8 +344,8 @@ proc dollarSqlite*[T](a : seq[T]) : string =
   result = "("
   result.add(a.join(","))
   result.add(")")
-proc createNewMatch*(db : DbConn, title, description : string, choices : seq[string], commission : float, timeToClose : Time) : Option[int] =
-  return some parseInt db.getRow(insertMatch, title, description, $choices, choices.len, commission,  timeToClose.utc())[0]
+proc createNewMatch*(db : DbConn, title, description : string, choices : seq[string], images : seq[string], commission : float, timeToClose : int ) : Option[int] =
+  return some parseInt db.getRow(insertMatch, title, description, $choices, $images, choices.len, commission,  timeToClose)[0]
 
 proc generateRandomBets*(db : DbConn, MatchId,  choiceIndexLength : uint) =
   db.exec(generateRandomBetsPrepared, MatchId, choiceIndexLength)
@@ -360,34 +376,26 @@ proc allocatePreBet*(db : DbConn, a : DepositPreBet) : Result[int, DbExceptions]
     db.exec(sql"UPDATE bets.DEPOSITPREBET SET BetId = ? where RowId = ?", result.get(), a.rowid)
 
 proc endMatch*(db : DbConn, matchId, winningChoice : int) : Result[int, void] =
-  let matchData = db.getRow(sql"select * from bets.Match where rowId = ?", matchId)
-  echo matchData
-  if matchdata[5] == "t":
+  let matchData = getRowTyped[Match](db, sql"select * from bets.Match where rowId = ?", matchId).get()
+  if matchData.isComplete:
+    #match already judged
     return err()
-  let numOfOptions = parseUint matchData[^3]
-  var totals : seq[uint]
-  for x in  1 .. numOfOptions:
-    let total = parseUint db.getRow(sql"select sum(GemsBet) from  bets.pots where MatchId = ? and ChoiceIndex = ?", matchId, x)[0]
-    totals.add(total)
-  echo numOfOptions
+
+  var totals = newSeq[uint](matchData.numOfOptions)
+  for x in fastRowsTyped[(uint, uint)](db, sql"""
+      select choiceIndex, sum(gemsBet) from bets.pots where MatchId = ? group by choiceIndex
+    """, matchId):
+      let (choice, gems) = x.get()
+      totals[choice-1] = gems
 
   let total = totals.foldl(a+b)
-  echo total
   let winningTotal = totals[winningChoice-1]
-  echo winningTotal
-  echo float(total-winningTotal)/float(winningTotal)
-  let portions = db.getAllRows(sql"""select userRowId, floor(?*(sum(GemsBet)/?)), sum(GemsBet) from  bets.pots where MatchId = ? and ChoiceIndex = ? group by userRowId""", total, winningTotal, matchId, winningChoice).map(x=>
-    (parseUint x[0], parseUint x[1], parseUint x[2])
-  )
+  let winningRatio = int(total) / int winningTotal
+  let portions = fastRowsTyped[(int, uint, uint)](db, sql"""select userRowId, floor(sum(GemsBet)*?), sum(GemsBet) from  bets.pots where MatchId = ? and ChoiceIndex = ? group by userRowId""", winningRatio, matchId, winningChoice).toSeq().map(x=>x.get())
   let topBetter = portions.sorted((x,y)=> cmp(x[2], y[2])).reversed()[0][0]
-  echo portions
   let totalOutput = portions.map(x=> x[1]).foldl(a+b)
   let skimFromTop = (total-totalOutput)
-  if matchdata[^2] == "":
-    db.exec(sql"UPDATE bets.Match SET isComplete = true, TimeEnded = UTC() where rowId = ?;", matchId )
-  else:
-    db.exec(sql"UPDATE bets.Match SET isComplete = true where rowId = ?", matchId)
-
+  db.exec(sql"UPDATE bets.Match SET isComplete = true where rowId = ?", matchId)
 
   let matchResultRowId = parseInt db.getRow(sql"""
       insert into bets.MatchResult(
@@ -396,6 +404,7 @@ proc endMatch*(db : DbConn, matchId, winningChoice : int) : Result[int, void] =
       Values(?, ?, ?, ?, ?, ?) returning rowId
     """,
     matchId, topBetter, total, len(portions), int(total)/len(portions), $totals)[0]
+
   for (userId, winning, originalSum) in portions:
     discard commitBalanceChange(db, int userId, winning, matchWinningRowId = matchResultRowId)
 
@@ -425,7 +434,7 @@ proc getMatchData(db : DbConn, matchId : int, choiceIdToName : var TableRef[int,
 
   let matchData = getRowTyped[Match](db, sql"select * from bets.match where rowId = ?", matchId).get()
 
-  let betData = fastRowsTyped[(int, int, int)](db, sql"select sum(gemsbet), choiceIndex, count(*)  from bets.pots where matchId = ? group by choiceIndex", matchId).toSeq().map(x=>x.get())
+  let betData = fastRowsTyped[(int, int, int)](db, sql"select sum(gemsbet), choiceIndex, count(*) from bets.pots where matchId = ? group by choiceIndex", matchId).toSeq().map(x=>x.get())
   let totalGems = betData.map(x=>x[0]).foldl(a+b)
   var indicesWithData : seq[int]
 
@@ -506,6 +515,10 @@ proc insertProfile*(db : DbConn, blockName : string, timeStart : DateTime = now(
 
 when isMainModule:
   let db = makeNewDbConn()
-  echo db.getRow(sql"select * from bets.match where rowid = 8")
-  let matchData = getRowTyped[Match](db, sql"select * from bets.match where rowId = ?", 8).get()
-  echo matchData
+
+  let now = int now().utc().toTime().toUnix()
+  let matchId = createNewMatch(db, "!#$", "test", @["a","b"], @["!", "!"], 3.0, now+20000).get()
+  echo matchId
+  discard allocateBet(db, 1004, matchId, 1, 2000)
+  discard allocateBet(db, 1005, matchId, 2, 2000)
+  discard allocateBet(db, 1006, matchId, 2, 2000)

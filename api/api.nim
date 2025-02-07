@@ -33,6 +33,7 @@ import db_connector/db_sqlite
 import ../discord/discordapi
 import ../lib/btccode
 import std/monotimes
+import checksums/sha1
 randomize()
 type
   ApiData = object
@@ -78,7 +79,7 @@ type
     resultGems* : uint64
     finished* : bool
     expired* : bool
-    TimeEnded* : Option[Unix]
+    timeEnded* : Option[Unix]
   WithdrawalEventRequest = object
     name : string
     amount : uint
@@ -107,6 +108,16 @@ type
     withdrawaltargets : Table[string, WithdrawaltargetsPublic]
     withdrawalEvents : seq[UserWithdrawalEventPublic]
     depositEvents : seq[UserDepositEventPublic]
+    gemsWon : uint
+    bets : seq[Pots]
+    betsWon : seq[int]
+    betsPending : seq[int]
+    gemChangeOverTime : seq[int]
+    winnings : Table[string, int]
+  UserBetPositions = object
+    betComplete : bool = false
+    totalBet : uint64 = 0
+    totalWon : uint64 = 0
   AllocateBetRequest = object
     amount : uint
     choiceIndex : uint
@@ -125,6 +136,8 @@ type
   KeepAlivePacketType = enum
     NewConnection, Query
   KeepAlivePacket = object
+    #if drop connection, don't send message
+    dropConnection : bool = false
     message : string
     case packetType: KeepAlivePacketType
       of NewConnection:
@@ -135,6 +148,8 @@ type
         loggedIn : Option[bool] = none[bool]()
         token : string = "-1"
         ipAddress = "-1"
+        matchesKeys : Option[JsonNode]
+        sql : Option[SqlQuery]
   CompressionOptions = enum
     None, ZSTD, BR
   UserWithdrawalEventPublic* = object
@@ -151,10 +166,168 @@ type
     name : string
     IsActive : bool
 
+  BetUpdateTypes = enum
+   FullDump = 0, IndividualBet = 1, LocalState = 2
+  Bet = object
+    gemsBet : uint
+    name : string = "ANONYMOUS"
+    choiceIndex : int
+    betId : int
+    pinnedBet : bool = false
+    pinnedLength : int = 60
+    timeBet : uint
+    newBetter : bool
+  BetUpdate = object
+    matchId : string
+    bet : Bet
+  BetState = object
+    largestBets : seq[Bet]
+    latestBets : seq[Bet]
+    pinnedBets : seq[Bet]
+    uniqueBetters : seq[int]
+    gems : seq[uint]
+    TimeToOpen : Unix
+    TimeToClose : Unix
+    betDecided : bool
+    winner : int = -1
+  #the one that actually goes out
+  BetPush = object
+    case pushType : BetUpdateTypes
+      of FullDump:
+        bets : Table[string, BetState]
+      of LocalState:
+        localBet : BetState
+      of IndividualBet:
+        bet : Bet
+        newBetter : bool
+
 var keepAliveChannel : Channel[KeepAlivePacket]
 keepAliveChannel.open()
 
+const runtimeSchema = sql(staticRead("./runtimeSchema.sql"))
+let runtimeDb = createShared(db_sqlite.DbConn, sizeof(db_sqlite.DbConn))
+runtimeDb[] = db_sqlite.open(":memory:", "", "", "")
+runtimeDb[].exec(runtimeSchema)
 
+proc displayOrAnon(name : string, anon : bool) : string =
+  result =
+    if anon:
+      "ANONYMOUS"
+    else:
+      name
+
+proc getBearer(a : Request) : Option[string] =
+  if "Authorization" notin a.headers:
+    return none[string]()
+  else:
+    let token = a.headers["Authorization"]
+    let split = token.split("Bearer ")
+    if split.len != 2:
+      return none[string]()
+    else:
+      return some(split[1])
+
+proc getLastAccessed(a : Request, cacheRowId : var int) : Option[int] =
+  let bearer = getBearer(a)
+  let path = processPath(a.path.path)
+  echo "=="
+  echo runtimeDb[].getAllRows(sql"select * from CacheControl")
+  echo "=="
+  let query =
+    if bearer.isNone():
+      runtimeDb[].getRow(sql"""
+      select
+          rowid,
+          coalesce(sum(LastProvided), 0)
+      from
+          CacheControl
+      where
+          Ip = ?
+          and Endpoint = ?
+
+        limit
+          1;
+      """, a.address, path)
+    else:
+      runtimeDb[].getRow(sql"""
+      select
+          rowid,
+          coalesce(sum(LastProvided), 0)
+      from
+          CacheControl
+      where
+          Token = ?
+      limit
+          1;
+    """, bearer.get())
+  echo "==!"
+  echo query
+  echo "==!"
+  if query[0] == "":
+    cacheRowId = -1
+  else:
+    cacheRowId = parseInt(query[0])
+
+  let integer = parseInt query[1]
+  if integer == 0:
+    return none[int]()
+  return some(integer)
+
+proc rejectEventSource(req : Request) : bool =
+  if "Accept" notin req.headers or "Connection" notin req.headers:
+    return true
+  let accept = req.headers["Accept"]
+  let connection = req.headers["Connection"]
+  if accept != "text/event-stream" or connection != "keep-alive":
+    return true
+
+
+var message = new KeepAlivePacket
+proc setLastAccessed(a: Request, cacheRowId : int) =
+  let bearer = getBearer(a)
+  let path = processPath(a.path.path)
+  if cacheRowId != -1:
+
+    echo "PATH 1 = " & $cacheRowId
+    runtimeDb[].exec(
+      sql"""
+          update CacheControl set LastProvided = strftime('%s', CURRENT_TIMESTAMP) where
+          rowid = ?
+      """, cacheRowId)
+  else:
+    if bearer.isNone():
+      runtimeDb[].exec(sql"""insert into
+      CacheControl(EndPoint, Ip, LastProvided) values(
+          ?,?,
+          strftime('%s', CURRENT_TIMESTAMP)
+      );
+      """, path, a.address)
+    else:
+      echo "PATH 3"
+      runtimeDb[].exec(sql"""insert into
+        CacheControl(EndPoint, Token, Ip, LastProvided) values(
+            ?,?,?,
+            strftime('%s', CURRENT_TIMESTAMP)
+        );
+        """, path, bearer.get(), a.address)
+
+proc shouldBeCached(a : Request, expirationTime : int) : bool =
+  #if it should be rejected, it returns true
+  #TODO get bearer here and then provide it as a function so it isn't acquired multiple times'
+  var rowId = 0
+  let time = getLastAccessed(a, rowid)
+  if time.isNone():
+    setLastAccessed(a, rowid)
+    return false
+  else:
+    let currentTime = nowUtc()
+    let lastAccessed = time.get()
+    let timeSince = currentTime - lastAccessed
+    if expirationTime >= timeSince:
+      return true
+    else:
+      setLastAccessed(a, rowid)
+      return false
 
 proc respondPreflight(a : Request) : TableRef[string, string] =
   let origin =
@@ -269,8 +442,10 @@ proc onUncaughtException(a : Request, b : ApiData, e : ref Exception ) =
   sendMessageToDiscord(discordMessage, uint64 UrgentErrors)
   insertProfile(b.db, processPath(a.path.path), now(), false, true,
     (discordMessage, uint64 UrgentErrors), fromUnix(0),  $jsonObject)
-
-  a.respond(500, "")
+  try:
+    a.respond(500, "")
+  except:
+    return
 
 proc `%`(a : Unix) : JsonNode =
   newJInt(int(a))
@@ -278,14 +453,7 @@ proc `%`(a : Unix) : JsonNode =
 
 proc parseIntFromParams(key : string, default : int, params : Table[string, string]) : int =
   let keyCaps = key.capitalizeAscii()
-  result =
-    if key notin params:
-      default
-    else:
-      try:
-        parseInt(params[keyCaps])
-      except:
-        default
+  result = parseInt(getOrDefault(params, key, $default))
 
 proc parseUintFromParams(key : string, default : uint, params : Table[string, string]) : uint =
   let keyCaps = key.toUpperAscii()
@@ -302,19 +470,13 @@ proc parseUintFromParams(key : string, default : uint, params : Table[string, st
         default
 
 proc checkBarrer(a : Request, b : ApiData, close = true) : Option[User] =
-  if "Authorization" notin a.headers:
+  let tokenSome = getBearer(a)
+  if tokenSome.isNone():
     if close:
       a.respond(400, "No Auth Token")
     return none[User]()
 
-  let token = a.headers["Authorization"]
-  let split = token.split("Bearer ")
-  if split.len != 2:
-    if close:
-      a.respond(400, "No Bearer.")
-    return none[User]()
-
-  let jwtToken = split[1]
+  let jwtToken = tokenSome.get()
   let parsedJwt =
     try:
       toJWT(jwtToken)
@@ -356,14 +518,14 @@ proc copyToSubset[A;B](src : A, dst : var B) =
   for name1, field1  in src.fieldPairs:
     for name2, field2 in dst.fieldPairs:
       when name1 == name2:
-        when field2 is Unix:
+        when field2 is Unix and field1 is DateTime:
           field2 = toUnix field1
         when field2 is Option[Unix] and field1 is Option[DateTime]:
           if field1.isSome():
             field2 = some(toUnix field1.get())
           else:
             field2 = none[Unix]()
-        when field2 isnot Option[Unix] and field2 isnot Unix and field2 isnot Option[DateTime]:
+        when field2 isnot Option[Unix] and field2 isnot Unix:
           field2 = field1
 
 #API ENDPOINTS START HERE
@@ -532,7 +694,6 @@ proc createWithdrawalTarget(a : Request, b : ApiData) =
       a.respond(200, "", respondPreflight(a))
       return
 
-
 proc createDepositEvent(a : Request, b : ApiData) =
   #TODO: Randomly this just doesn't work and idk why.'
   var verifiedUser : User
@@ -571,10 +732,15 @@ proc getDepositEvents(user : User ,b : ApiData) : seq[UserDepositEventPublic] =
   let totalEvents = fastRowsTyped[UserDepositEvent](b.db, sql"""
         select * from private.UserDepositEvent where userRowId = ?""", user.userRowId).toSeq().map(x=>x.get())
   var publicEvents = newSeq[UserDepositEventPublic](totalEvents.len)
+  # print totalEvents
+  #print b.db.getAllRows(sql"select * from private.UserDepositEvent where userRowId = ?", user.userRowId)
+
   for x in 0 .. totalEvents.high:
     let newObj = new UserDepositEventPublic
     copyToSubset(totalEvents[x], newObj[])
     publicEvents[x] = newObj[]
+
+# print totalEvents
   return publicEvents
 
 proc createWithdrawalEvent(a : Request, b : ApiData) =
@@ -645,9 +811,54 @@ proc getUserData(a : Request, b : ApiData) =
     public[].withdrawalTargetName = target[0].name
     publicEvents[x] = public[]
     # print publicEvents
+    #
 
+  let betsPending = b.db.getAllRows(sql"select coalesce(pots.rowId, -1) from bets.Match join bets.pots on pots.matchId = match.rowid where isComplete = false and userRowId = ?;",
+    verifiedUser.userRowId
+  ).map(x=> parseInt x[0])
+
+  let gemsWon = parseUint b.db.getRow(
+    sql"select coalesce(sum(gems), 0) from private.usergembalancechange where userRowId = ? and matchWinningRowid is not null;",
+    verifiedUser.userRowId
+  )[0]
+
+  let betsWon = b.db.getAllRows(
+    sql"""
+    SELECT DISTINCT coalesce(bets.matchresult.matchid, -1)
+   FROM   private.usergembalancechange
+          JOIN bets.matchresult
+            ON matchwinningrowid = matchresult.rowid
+   WHERE  matchwinningrowid IS NOT NULL
+          AND userrowid = ?;
+    """, verifiedUser.userRowId
+  ).map(x=> parseInt x[0] )
+
+
+  let allBets = fastRowsTyped[Pots](b.db, sql"""
+      select * from bets.pots where userRowId = ? order by TimeCreated asc
+    """, verifiedUser.userRowId).toSeq().map(x=>x.get())
+
+  let rollingSum =  getAllRows(b.db, sql"""
+        select sum(gems)  over(order by rowId) as rolling from private.usergembalancechange where userrowid = ? order by rowid asc;
+    """, verifiedUser.userRowId).toSeq().map(x=> parseInt x[0])
+
+  let gemsWonByMatch = b.db.getAllRows(
+    sql"""
+    select gems, matchid from private.usergembalancechange
+    join bets.MatchResult on matchwinningrowid = matchresult.rowid
+    where matchwinningrowid is not null and
+    userRowId = ? """, verifiedUser.userRowId
+  ).map(x=> (parseInt x[0], x[1]) ).keyval(x=> x[1], x=> x[0])
+
+  print gemsWonByMatch
   let depositEvents = getDepositEvents(verifiedUser, b)
   var response = new UserDataResponse
+  response[].winnings = gemsWonByMatch
+  response[].gemChangeOverTime = rollingSum
+  response[].gemsWon = gemsWon
+  response[].bets = allBets
+  response[].betsWon = betsWon
+  response[].betsPending = betsPending
   response[].withdrawalTargets = publicWithdrawalTargets
   response[].withdrawalEvents = publicEvents
   response[].depositEvents = depositEvents
@@ -715,7 +926,151 @@ proc makeBet(a : Request, b : ApiData) =
 
   respondJson(a,b, true, betResponse)
 
-proc manageKeepAliveConnections()  {.gcsafe, thread.}=
+proc getMatches(a : Request, b : ApiData)  =
+  const length = 60
+  let reject = shouldBeCached(a, length)
+  if reject:
+    a.respond(304, "")
+  else:
+    let data = fastRowsTyped[Match](b.db, sql"select * from bets.Match where IsActive = true")
+    .toSeq()
+    .keyVal(x=> x.get(). matchId, x=> x.get())
+
+    let shasum = $secureHash(toJson(data))
+    # print a.headers
+    if "If-None-Match" in a.headers:
+      if a.headers["If-None-Match"] != shasum:
+        a.respond(304, "")
+        return
+    let maxAge = {"Cache-Control" : "max-age=" & $length, "ETag" : shasum }.newTable()
+    respondJson(a, b, true, data, maxAge)
+
+proc matchUpdates(a : Request, b : ApiData)  =
+  if rejectEventSource(a):
+    a.respond(406, "", respondPreflight(a))
+
+  let uri = convertUriQueryToTable a.path
+  let matchId = getOrDefault(uri, "MATCHID", "")
+  if matchId == "":
+    a.respond(403, "", respondPreflight(a))
+    return
+
+  var bet =
+    try:
+      getRowTyped[Match](b.db, sql"select * from bets.Match where  MatchId = ?", matchId )
+    except:
+      a.respond(404, "", respondPreFlight(a))
+      return
+  if bet.isNone():
+    a.respond(404, "", respondPreFlight(a))
+  let betValid = bet.get()
+
+  let largestBets = fastRowsTyped[(uint, bool, string, int, Time)](b.db, sql"""
+      WITH choices AS (
+          SELECT choiceIndex AS c
+          FROM bets.pots
+          WHERE matchId = 4
+          GROUP BY choiceIndex
+      )
+      SELECT sub.gemsbet, sub.anonymous, displayName, c, TimeCreated
+      FROM choices
+      JOIN LATERAL (
+          SELECT *
+          FROM bets.pots
+          WHERE choiceIndex = choices.c order by gemsBet desc
+          LIMIT 1
+      ) sub on true join private.Users on sub.userRowId = users.rowid
+    """, betValid.rowId
+  ).toSeq().map(x=>x.get())
+
+
+  let pinnedBetters = fastRowsTyped[(uint, bool, string, int, Time)](b.db, sql"""
+      select gemsbet, anonymous, displayname, choiceindex, TimeCreated from bets.pots
+      join private.users on users.rowId = userRowId
+      where Pinned = true and matchId = ?
+
+      order by TimeCreated asc
+    """, betValid.rowId).toSeq().map(x=> x.get())
+
+  let latestBetters = fastRowsTyped[(uint, bool, string, int, Time)](b.db, sql"""
+      WITH choices AS (
+          SELECT choiceIndex AS c
+          FROM bets.pots
+          WHERE matchId = 4
+          GROUP BY choiceIndex
+      )
+      SELECT sub.gemsbet, sub.anonymous, displayName, c, TimeCreated
+      FROM choices
+      JOIN LATERAL (
+          SELECT *
+          FROM bets.pots
+          WHERE choiceIndex = choices.c order by timecreated desc
+          LIMIT 1
+      ) sub on true join private.Users on sub.userRowId = users.rowid; """
+  ).toSeq().map(x=> x.get())
+
+  let choiceByUniqueBetters = fastRowsTyped[(int, int)](b.db, sql"""
+    select ChoiceIndex, count(distinct(UserRowId))
+    from bets.pots where matchId = 4 group by choiceindex;
+    """).toSeq().map(x=> x.get())
+
+  let betsByChoice = fastRowsTyped[(int, uint)](b.db, sql"""
+      select ChoiceIndex, sum(GemsBet) from bets.pots where matchId = ? group by ChoiceIndex;
+    """, betValid.rowId ).toSeq().map(x=>x.get())
+
+  proc atob(a :(uint, bool, string, int, Time) ) : Bet =
+    result.gemsBet = a[0]
+    result.choiceIndex = a[3]
+    result.name = displayOrAnon(a[2], a[1])
+    result.timeBet = uint a[4].toUnix()
+
+  var largestBettersOutput = newSeq[Bet](betvalid.numOfOptions)
+  var latestBettersOutput = newSeq[Bet](betvalid.numOfOptions)
+  var totalGems = newSeq[uint](betValid.numOfOptions)
+  var totalBetters = newSeq[int](betValid.numOfOptions)
+  for x in 0..betValid.numOfOptions-1:
+    let choice = betsByChoice[x]
+    let index = choice[0]
+    totalGems[index-1] = choice[1]
+
+  for bet in largestBets:
+    let choice = bet[3]
+    largestBettersOutput[choice-1] = atob(bet)
+
+  for bet in latestBetters:
+    let choice = bet[3]
+    latestBettersOutput[choice-1] = atob(bet)
+
+  for (choiceIndex, count) in choiceByUniqueBetters:
+    totalBetters[choiceIndex-1] = count
+  let pinnedOutput = pinnedBetters.map(x=> atob(x))
+
+
+  let push = new BetState
+  push[].largestBets = largestBettersOutput
+  push[].latestBets = latestBettersOutput
+  push[].pinnedBets = pinnedOutput
+  push[].gems = totalGems
+  push[].uniqueBetters = totalBetters
+
+  let result = BetPush(pushType : LocalState, localBet : push[])
+
+  var eventSourceHeaders = respondPreflight(a)
+  eventSourceHeaders["Content-Type"] = "text/event-stream"
+
+  a.respond(200, "", eventSourceHeaders, false)
+  sendEventSourceMessage(a, toJson result)
+
+  var message = new KeepAlivePacket
+  message[].packetType = NewConnection
+  var requestShared = createShared(Request, sizeof(Request))
+  requestShared[] = a
+  message[].request = requestShared
+  keepAliveChannel.send(message[])
+  #  TODO: Maybe, when i use LMDB fast storage, just do a keyval thing here
+
+
+proc manageKeepAliveConnections()  {.gcsafe, thread.} =
   const connectionSchema = staticRead("connections.sql")
   let connections = db_sqlite.open(":memory:", "", "", "")
   discard connections.tryExec(sql(connectionSchema))
@@ -724,8 +1079,8 @@ proc manageKeepAliveConnections()  {.gcsafe, thread.}=
   var openConnections = newTable[int, Request]()
 
   let insert = sql"""
-    insert into OpenConnection(Path, IpAddress, UserId, Token) values (
-        ?, ?, nullif(?, -1), nullif(?, '')
+    insert into OpenConnection(Path, Query, IpAddress, UserId, Token) values (
+        ?, nullif(?, ''),  ?, nullif(?, -1), nullif(?, '')
     );
   """
   let delete = sql"""
@@ -746,11 +1101,11 @@ proc manageKeepAliveConnections()  {.gcsafe, thread.}=
           requests.add(recv.msg)
 
     for msg in requests:
-      print connections.getAllRows(sql"select * from OpenConnection")
+      # print connections.getAllRows(sql"select * from OpenConnection")
       case msg.packetType
         of NewConnection:
           echo "HERE"
-          let req = msg.request[  ]
+          let req = msg.request[]
           # We need to move the FD between threads for capacity reasons.
           # We send it as a shared bloc, then free it.
           let path = processPath(req.path.path)
@@ -766,50 +1121,65 @@ proc manageKeepAliveConnections()  {.gcsafe, thread.}=
               user.get().userRowId
             else:
               -1
-          let rowId = connections.insertId(insert, path, req.address, userId, token)
+          let params = toJson convertUriQueryToTable msg.request[].path
+          let rowId = connections.insertId(insert, path, params, req.address, userId, token)
           openConnections[rowId] = deepCopy(msg.request[])
           freeShared(msg.request)
-          req.sendEventSourceMessage("world!")
-
           numOfConnections+=1
         of Query:
-          let t1 = getMonoTime()
           var brokenConnections : seq[int]
-          let userId =
-            if msg.loggedIn.isSome():
-              if msg.loggedIn.get():
-                -2
-              else:
-                -1
-            else:
-              msg.userRowId
+          let t1 = getMonoTime()
+          var query : SqlQuery
 
-          echo getMonoTime()-t1
-          var connectionBase = """
-          SELECT rowid
-          FROM OpenConnection
-          WHERE 1=1
-          """
-          if msg.userRowId != -1:
-            connectionBase.add((&" and UserId = {msg.userRowId} "))
-          if msg.token != "-1":
-            connectionBase.add((&" and Token = '{msg.token}' "))
-          if msg.path != "-1":
-            connectionBase.add((&" and Path = '{msg.path}' "))
-          if msg.ipAddress != "-1":
-            connectionBase.add((&" and IpAddress = '{msg.ipAddress}' "))
-          echo connectionBase
-          for row in connections.fastRows(sql(connectionBase)):
-            echo row
+          if msg.sql.isNone():
+            var brokenConnections : seq[int]
+            let userId =
+              if msg.loggedIn.isSome():
+                if msg.loggedIn.get():
+                  -2
+                else:
+                  -1
+              else:
+                msg.userRowId
+            var connectionBase = """
+            SELECT rowid
+            FROM OpenConnection
+            WHERE 1=1
+            """
+            if msg.userRowId != -1:
+              connectionBase.add((&" and UserId = {msg.userRowId} "))
+            if msg.token != "-1":
+              connectionBase.add((&" and Token = '{msg.token}' "))
+            if msg.path != "-1":
+              connectionBase.add((&" and Path = '{msg.path}' "))
+            if msg.ipAddress != "-1":
+              connectionBase.add((&" and IpAddress = '{msg.ipAddress}' "))
+            if msg.matchesKeys.isSome():
+              let json = msg.matchesKeys.get()
+              for (key,val) in json.pairs:
+                connectionBase.add(&" and Query->'$.{key}' like '{val}' ")
+            query = sql(connectionBase)
+          else:
+            query = msg.sql.get()
+          # print query
+
+          for row in connections.fastRows(query):
+            # echo row
             let rowId = parseInt(row[0])
             try:
+              if msg.dropConnection:
+                openConnections[rowid].socket.close()
+                brokenConnections.add(rowid)
               sendEventSourceMessage(openConnections[rowid], msg.message)
             except Exception as e:
               brokenConnections.add(rowId)
               continue
-            echo "END"
+            # echo "END"
 
           for id in brokenConnections:
+            try: openConnections[id].socket.close()
+            except: discard
+
             numOfConnections-=1
             openConnections.del(id)
           if brokenConnections.len != 0:
@@ -817,25 +1187,38 @@ proc manageKeepAliveConnections()  {.gcsafe, thread.}=
             let array = dollarSqlite(brokenConnections)
             let str = sql("delete from OpenConnection where rowid in " & array)
             connections.exec(str)
-          echo getMonoTime()-t1
+          # echo getMonoTime()-t1
         else:
           discard
     sleep 5
     echo numOfConnections
 
 proc meow() =
-  var old = 0
   while true:
-    let new = rand(0 .. 100)+old
-    let obj = %* {
-      "old" : old ,
-      "new" : new
-    }
-    old = new
+    let weight = rand(1 .. 100)
+    let bet =
+      if weight == 1:
+        rand(1000 .. 5000)
+      elif weight >= 2 and 80 >= weight:
+        rand(0 .. 99)
+      else:
+        rand(3000 .. 6000)
+    let randomName = collect(for x in 0 .. 16 : char(rand(0 .. 255))).encode()[0 .. 23]
+    let obj = Bet(
+      gemsBet : uint bet,
+      choiceIndex : rand(1 .. 2),
+      pinnedBet : rand(0 .. 10) == 1,
+      name : randomName,
+      timeBet : uint nowUtc(),
+      newBetter : rand(0 .. 9) == 1
+    )
+    let push = BetPush(pushType : IndividualBet, bet : obj)
     var packet = KeepAlivePacket(packetType: Query)
-    packet.message = toJson obj
+    packet.message = toJson push
     packet.path = "events"
-    packet.userRowId = 411
+    packet.matchesKeys = some %*{
+      "MATCHID" : "831a798a-e16d-11ef-8fe6-4715cbb4d6d6"
+    }
     echo obj
     keepAliveChannel.send(packet)
     packet.path = "userevents"
@@ -894,7 +1277,8 @@ paths["withdrawal"] = createWithdrawalEvent
 paths["userinfo"] = getUserData
 paths["bet"] = makeBet
 paths["getadmincode"] = generateAdminLoginCode
-#
+paths["getmatches"] = getMatches
+paths["events"] = matchUpdates
 # let signingKey = newSubkey({ForSigning})
 # let transportKey = newSubkey({ForTransport, ForStorageEncryption})
 # let certUnencrypted = newCert(@[signingKey, transportKey])
@@ -904,7 +1288,6 @@ paths["getadmincode"] = generateAdminLoginCode
 # echo verifySignature(certUnencrypted.public, signedMessage)
 
 var eventSourcePaths : HashSet[string]
-eventSourcePaths.incl("events")
 eventSourcePaths.incl("userevents")
 
 proc doStartupTasks() =
@@ -939,7 +1322,7 @@ while true:
     continue
   else:
     let req = request.get()
-    print req.headers
+    # print req.headers
     if req.verb == HttpOptions:
       req.respond(200, "", respondPreflight(req))
       continue
@@ -948,22 +1331,10 @@ while true:
 
       var eventSourceHeaders = respondPreflight(req)
       eventSourceHeaders["Content-Type"] = "text/event-stream"
+      if rejectEventSource(req):
+        req.respond(406, "", respondPreflight(req))
 
-      if "Accept" notin req.headers or "Connection" notin req.headers:
-        #Wrong content
-        echo "2"
-        req.respond(406, "", eventSourceHeaders)
-        continue
-      let accept = req.headers["Accept"]
-      let connection = req.headers["Connection"]
-      if accept != "text/event-stream" or connection != "keep-alive":
-        echo "1"
-        req.respond(406, "")
-        continue
-      var message = new KeepAlivePacket
-
-
-      req.respond(200, "body: hello", eventSourceHeaders, false)
+      req.respond(200, "", eventSourceHeaders, false)
 
       message[].packetType = NewConnection
       var requestShared = createShared(Request, sizeof(Request))
