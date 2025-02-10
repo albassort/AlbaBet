@@ -24,6 +24,7 @@
     border: initial;
   }
   .checkbox-container {
+    padding: 0;
     width: 100%;
     display: flex;
     flex-direction: row;
@@ -33,7 +34,7 @@
     border: 1px solid black;
     transition: border, 50ms;
     text-overflow: ellipsis;
-    height: inherit;
+    height: 100%;
   }
   .checkbox-container.selected {
     border: 1px solid red;

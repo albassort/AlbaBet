@@ -13,6 +13,7 @@
   import { fly, scale, fade } from 'svelte/transition';
   import { onMount } from 'svelte';
   import { changePage } from '@app/lib/consts';
+  import { Select } from 'flowbite-svelte';
 
   let addObject = {
     type: 'add',
@@ -144,7 +145,7 @@
       }
     }
   }
-
+  let newAddress = false;
   $: setWithdrawMode(group, 'group');
   $: setWithdrawMode(individual, 'single');
   let withdrawMode = 'none';
@@ -165,7 +166,19 @@
     <div style="width : 100%; height : 100%;">
       <InputNumber placeholder="Gems to withdraw" min="200" max={numOfGems} bind:value={gemInput} />
     </div>
-    <InputTextCriteria placeholder="Withdraw Address" criteria={criteriaAddress} />
+    <div style="width: 90%">
+      {#if newAddress}
+        <InputTextCriteria placeholder="Withdraw Address" criteria={criteriaAddress} />
+      {:else}
+        <select style="width : 100%">
+          <option>test</option>
+        </select>
+      {/if}
+    </div>
+
+    <div style="width: 20%">
+      <CheckBox bind:checked={newAddress} checkBoxLabel="Add New" />
+    </div>
   </div>
   <div in:fly id="withdrawal-options">
     <CheckBox bind:checked={group} checkBoxLabel="Group Withdrawal" />
@@ -258,6 +271,7 @@
     font-size: 1vw;
   }
   #withdrawal-options {
+    margin-top: 20px;
     display: flex;
     gap: 2vw;
     width: 100%;

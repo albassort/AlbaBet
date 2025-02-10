@@ -9,8 +9,8 @@
   import Deposit from './Deposit.svelte';
 
   import { fade, fly, scale, slide } from 'svelte/transition';
-  import { sleep, getApiPath, newEventStreamsFetch } from '@app/lib/consts';
-  import { betMeta, cacheData, user } from '@app/lib/store';
+  import { sleep, getApiPath, newEventStreamsFetch, callAPIPost } from '@app/lib/consts';
+  import { betMeta, cacheData, popupStore, user } from '@app/lib/store';
   import { onDestroy, onMount } from 'svelte';
   import CheckBox from './constituent/CheckBox.svelte';
   let dataLeft = '23498ewroihjdfoilgjdriloghsefq';
@@ -18,6 +18,7 @@
   let hourDiv = 60 * 60 * 1000;
   let test = '';
   let msTimer;
+  export let popup;
   function pad(num, size) {
     num = num.toString();
     while (num.length < size) num = '0' + num;
@@ -26,7 +27,6 @@
   let nowUnix = 0;
   function managePins(sidestr) {
     let side = betData[sidestr];
-    console.log(side);
     if (side.pinnedBet == null && side.pinnedBets.length == 0) {
       return;
     }
@@ -56,7 +56,7 @@
     managePins('right');
   }, 1000);
   let timer = setInterval(() => {
-    if ($betMeta != null) {
+    if ($betMeta != null && id != null) {
       timeRemaining = timeUntil($betMeta[id].timeEnded);
       // console.log(timeRemaining);
       if (0 >= timeRemaining) {
@@ -74,13 +74,27 @@
       test = `${pad(hours, 2)}:${pad(minutes, 2)}:${pad(seconds, 2)}.${pad(miliString, 3)}`;
     }
   }, 50);
+  function choiceToSide() {
+    //todo optimize, this gets called a lot
+    // console.log(betData.meta);
+    if (betData.meta.choice == 1) {
+      return 'right';
+    }
 
+    if (betData.meta.choice == 0) {
+      return 'left';
+    }
+  }
   let betData = {
     meta: {
+      currentBet: 0,
+      choice: -1,
+
       bettingClosed: false,
       nowUnix: 0,
       betConcluded: false,
       betVictor: 0,
+      commissionPercentage: 0.0,
     },
     left: {
       q: [],
@@ -117,6 +131,13 @@
     },
   };
 
+  function getCommission(num) {
+    console.log(betData.meta.commissionPercentage / 100);
+    return Math.ceil(num * (betData.meta.commissionPercentage / 100));
+  }
+  function getAfterCommission(num) {
+    return Math.floor(num * (1 - betData.meta.commissionPercentage / 100));
+  }
   function calculateBetMeta(left, right, metaData) {
     let sum = left + right;
 
@@ -128,29 +149,58 @@
 
     return { left: leftData, right: rightData };
   }
-  async function increaseNumber(key, target) {
-    let i;
-    await sleep(400);
-    for (i = 1; i < target + 1; i += 1) {
-      betData[key].gems += 1;
-      await sleep(2);
-
-      betData[key].change -= 1;
+  async function increaseNumber(key) {
+    while (true) {
+      if (betData[key].change > 0) {
+        betData[key].showChange = true;
+        await sleep(400);
+        while (betData[key].change > 0) {
+          if (betData[key].change >= 10000) {
+            betData[key].change -= 1000;
+            await sleep(10);
+            betData[key].gems += 1000;
+          }
+          if (betData[key].change >= 1000) {
+            betData[key].change -= 10;
+            await sleep(1);
+            betData[key].gems += 10;
+          } else {
+            betData[key].change -= 1;
+            betData[key].gems += 1;
+          }
+          await sleep(2);
+        }
+      }
+      betData[key].showChange = false;
+      await sleep(10);
     }
   }
+
+  increaseNumber('left');
+  increaseNumber('right');
   let delay = 500;
   let qLeft = [];
   let qRight = [];
   let unsubscribe = () => {};
+  let unsubscribeUser = () => {};
   let abort = new AbortController();
 
+  let id = null;
   onMount(() => {
+    const params = new URLSearchParams(window.location.search);
+    let matchId = params.get('matchid');
+    id = matchId;
+
+    //TODO: DO SOMETHING :3
+    if (matchId == '') {
+      throw 'EEE';
+    }
     unsubscribe = cacheData.subscribe((x) => {
       if (x === undefined) {
         return;
       }
       void newEventStreamsFetch(
-        '/events?matchid=831a798a-e16d-11ef-8fe6-4715cbb4d6d6',
+        `/events?matchid=${matchId}`,
         {
           method: 'GET',
           headers: { Authorization: 'HEHE LOOOLLS' },
@@ -179,15 +229,33 @@
 
               betData.left.totalBetters = obj.localBet.uniqueBetters[0];
               betData.right.totalBetters = obj.localBet.uniqueBetters[1];
+              console.log(obj);
+              betData.meta.commissionPercentage = obj.localBet.commissionPercentage;
             }
           }
           // console.log(obj.old);
         },
       );
 
-      timeRemaining = 10 * 1000;
       // console.log(timeRemaining);
       unsubscribe();
+    });
+    unsubscribeUser = user.subscribe((x) => {
+      if (x.set == false) {
+        return;
+      }
+
+      console.log($user);
+      let betRowId = $betMeta[id].rowId;
+      console.log(betRowId);
+      let currentBets = $user.userInfo.bets.filter((x) => x.matchid == betRowId);
+      if (currentBets.length != 0) {
+        betData.meta.choice = currentBets[0].choiceindex - 1;
+        let totalbet = currentBets.map((x) => x.gemsbet).reduce((acc, x) => acc + x);
+
+        betData.meta.currentBet = totalbet;
+      }
+      console.log(currentBets);
     });
   });
 
@@ -203,30 +271,13 @@
         betData[sideStr].latestBet = jsonData.bet;
 
         let gemsChange = bet.gemsBet;
-        betData[sideStr].change = gemsChange;
+        betData[sideStr].change += gemsChange;
         if (gemsChange >= betData[sideStr].topBet.gemsBet) {
           betData[sideStr].topBet = bet;
         }
         if (bet.newBetter) {
           betData[sideStr].totalBetters += 1;
         }
-        const start = performance.now();
-        await increaseNumber(sideStr, betData[sideStr].change * 1);
-
-        const end = performance.now(); // Get the end time
-        let timeDif = end - start;
-        let makeupTime = 600;
-        // console.log(timeDif);
-        if (timeDif > makeupTime) {
-          timeDif = makeupTime;
-        }
-        let remainder = makeupTime - timeDif;
-        // console.log(remainder);
-
-        await sleep(remainder + 100);
-
-        betData[sideStr].showChange = false;
-        // console.log('Done');
         if (betData[sideStr].q.length == 1) {
           betData[sideStr].q = [];
         } else {
@@ -250,6 +301,7 @@
   let checkLeft = false;
   let checkRight = false;
   let agreed = false;
+  let anon = false;
   function change(on, option) {
     if (on) {
       if (option == 'right') {
@@ -299,7 +351,7 @@
   $: change(checkLeft, 'left');
   $: change(checkRight, 'right');
   $: calculateBetMeta(betData.left.gems, betData.right.gems, betData);
-  $: mutatePreviewData(betValue, betData, betMode, previewData);
+  $: mutatePreviewData(getAfterCommission(betValue), betData, betMode, previewData);
   $: hideDepositModal(showModal);
   let showTooltip = false;
   let tooltipx = 0;
@@ -362,7 +414,6 @@
     return t2 * 1000 - t1.getTime();
   }
 
-  let id = '54033a64-e0f1-11ef-8fe6-735960743abb';
   let showBetWindow = true;
   let showCheck = false;
 </script>
@@ -394,22 +445,23 @@
           <p5 id="coin-total">{betValue}</p5>
         </div>
         <div id="total-box">
-          <p5>Commission (3%): </p5>
-          <p5 id="coin-total">{Math.floor(betValue * 0.03)}</p5>
+          <p5>Commission ({betData.meta.commissionPercentage}%): </p5>
+          <p5 id="coin-total">{getCommission(betValue)}</p5>
         </div>
         <div id="total-box">
           <p3>Total on position: </p3>
-          <p3 id="coin-total">{Math.ceil(betValue * 0.97)}</p3>
+          <p3 id="coin-total">{getAfterCommission(betValue)}</p3>
         </div>
         <div style="margin-top: 30px;">
-          <InputNumber bind:value={betValue} min="1" max="100000" placeholder="Gems To Bet" />
+          <InputNumber bind:value={betValue} min="1" placeholder="Gems To Bet" />
         </div>
         {#if betMode != 'none'}
           <div class="middle-data preview {betMode}">
             <p4 id="coin-total">
-              {Math.ceil(betValue * 0.97)} -> {Math.floor(
-                betValue * 0.97 * previewData[betMode].returnRate,
-              )}</p4
+              {getAfterCommission(betValue) + betData.meta.currentBet} -> {(
+                (getAfterCommission(betValue) + betData.meta.currentBet) *
+                previewData[betMode].returnRate
+              ).toFixed(3)}</p4
             >
             <p4>1:{previewData[betMode].returnRate}</p4>
           </div>
@@ -420,8 +472,12 @@
             "By clicking you confirm that your choice is __non changeable__. You can increase your
             position, never decrease it. You cannot bet to multiple sides, either."
           </small>
-          <div style="height: 20px;">
+          <div style="height: 40px;">
             <CheckBox bind:checked={agreed} checkBoxLabel="I understand" />
+          </div>
+
+          <div style="height: 40px;">
+            <CheckBox bind:checked={anon} checkBoxLabel="Bet Anonymously" />
           </div>
         </div>
         {#if betValue > 10 && betMode != 'none' && agreed}
@@ -431,6 +487,12 @@
               if (Number(betValue) > $user.userInfo.gems) {
                 depositModal = true;
               } else {
+                if (betMode == 'left') {
+                  betData.meta.choice = 0;
+                } else {
+                  betData.meta.choice = 1;
+                }
+                betData.meta.currentBet += getAfterCommission(Number(structuredClone(betValue)));
                 showBetWindow = false;
                 await sleep(300);
                 showCheck = true;
@@ -438,6 +500,18 @@
                 showModal = false;
                 showCheck = false;
                 showBetWindow = true;
+                let bet = await callAPIPost(
+                  'bet',
+                  {
+                    amount: Number(betValue),
+                    choiceIndex: betData.meta.choice + 1,
+                    matchId: id,
+                    anonymous: anon,
+                  },
+                  $popupStore,
+                );
+                console.log(bet);
+                betValue = 0;
               }
             }}
             in:fly
@@ -464,7 +538,7 @@
           </p5>
         </div>
         <div class="img">
-          {#if $betMeta != null}
+          {#if id != null && $betMeta != null}
             <img alt="mario" src={'data:image/jpeg;base64,' + $betMeta[id].optionsImages[0]} />
           {/if}
         </div>
@@ -478,7 +552,7 @@
             id="left-bump"
             in:fly={{ delay: 20, x: 0, y: -50, duration: delay, opacity: 0.2 }}
             out:fly>+{betData.left.change}</p6
-          >
+          >/
         {/if}
         <p6 data-tooltip="Test" class="bet-left-amount">
           {betData.left.gems}
@@ -502,13 +576,13 @@
       <div class="image-holder right">
         <div class="name-holder right">
           <p5 style="" id="name">
-            {#if $betMeta != null}
+            {#if id != null && $betMeta != null}
               {$betMeta[id].options[1]}
             {/if}
           </p5>
         </div>
         <div class="img right">
-          {#if $betMeta != null}
+          {#if id != null && $betMeta != null}
             <img src={'data:image/jpeg;base64,' + $betMeta[id].optionsImages[0]} alt="mario" />
           {/if}
         </div>
@@ -564,6 +638,8 @@
     <div id="lower">
       {#if betData.meta.bettingClosed}
         <button class="bet-button left closed">Betting Closed</button>
+      {:else if betData.meta.choice == 1}
+        <button class="bet-button left closed">Bet On Left</button>
       {:else}
         <button
           on:click={() => {
@@ -584,7 +660,9 @@
       </div>
 
       {#if betData.meta.bettingClosed}
-        <button class="bet-button rightz closed">Betting Closed</button>
+        <button class="bet-button right closed">Betting Closed</button>
+      {:else if betData.meta.choice == 0}
+        <button class="bet-button right closed">Bet On Right</button>
       {:else}
         <button
           on:click={() => {
@@ -660,7 +738,21 @@
           {/key}
         {/if}
       </div>
+      {#if betData.meta.currentBet != 0}
+        <div id="your-bet">
+          <div class="middle-data {choiceToSide()}">
+            <div class="flex flex-col">
+              <p4>{betData.meta.currentBet}</p4>
+              <p3>Current Bet</p3>
+            </div>
 
+            <div class="flex flex-col">
+              <p4>{(betData.meta.currentBet * betData[choiceToSide()].returnRate).toFixed(3)}</p4>
+              <p3>Current Return</p3>
+            </div>
+          </div>
+        </div>
+      {/if}
       <div class="events-log right">
         {#if betData.right.topBet != null}
           {#key commentMeta.right.topBet}
@@ -821,6 +913,10 @@
     display: flex;
     justify-content: center;
     flex-direction: column;
+  }
+  #your-bet {
+    margin-top: auto;
+    margin-bottom: auto;
   }
   #upper {
     display: flex;
@@ -1032,8 +1128,10 @@
   .bet-selection {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 20px;
+    gap: 40px;
     height: 40px;
+    overflow: hidden;
+    font-size: 10%;
   }
 
   #total-box {

@@ -1,3 +1,5 @@
+import ./apihelper
+import math
 import albaHttpServer
 import httpclient
 import tables
@@ -23,7 +25,6 @@ import pretty
 import os
 import sets
 import brotli
-import uuid4
 import std/nativesockets
 import nimPGP
 import nimcrypto
@@ -112,16 +113,24 @@ type
     bets : seq[Pots]
     betsWon : seq[int]
     betsPending : seq[int]
-    gemChangeOverTime : seq[int]
+    gemChangeOverTime : seq[Option[GemChangeEvent]]
     winnings : Table[string, int]
+  GemChangeEvent = object
+    time : Unix
+    isDeposit : bool
+    isPot : bool
+    isMatchWin : bool
+    isWithdrawal : bool
+    currentGems : uint
   UserBetPositions = object
     betComplete : bool = false
     totalBet : uint64 = 0
     totalWon : uint64 = 0
   AllocateBetRequest = object
+    anonymous : bool
     amount : uint
     choiceIndex : uint
-    matchIndex : uint
+    matchId : UUID
   GenericResponse[T] = object
     code : T
   BetResponse = object
@@ -132,7 +141,7 @@ type
     returnRate : float
     percentageLeft : float
 
-    indexToGems : Table[uint, uint]
+    indexToGems : Table[string, uint]
   KeepAlivePacketType = enum
     NewConnection, Query
   KeepAlivePacket = object
@@ -190,6 +199,7 @@ type
     TimeToClose : Unix
     betDecided : bool
     winner : int = -1
+    commissionPercentage : float
   #the one that actually goes out
   BetPush = object
     case pushType : BetUpdateTypes
@@ -779,14 +789,9 @@ proc createWithdrawalEvent(a : Request, b : ApiData) =
 
   respondJson(a,b, true, result[])
 
-proc getUserData(a : Request, b : ApiData) =
-  let user = checkBarrer(a,b)
-  if user.isNone():
-    return
-  let verifiedUser = user.get()
 
+proc getUserDataImpl(verifiedUser : User, b : ApiData) : UserDataResponse =
   let gems = parseUint b.db.getRow(sqL"select gems from private.userData where rowId = ?", verifiedUser.userRowId)[0]
-
   let withdrawalTargets = fastRowstyped[WithdrawalTargets](b.db, sql"select * from private.WithdrawalTargets where UserRowId = ? order by TimeAdded asc", verifiedUser.userRowId).toSeq().map(x=>x.get())
   var publicWithdrawalTargets =  initTable[string, WithdrawalTargetsPublic]()
   for x in 0 .. withdrawaltargets.high:
@@ -838,9 +843,17 @@ proc getUserData(a : Request, b : ApiData) =
       select * from bets.pots where userRowId = ? order by TimeCreated asc
     """, verifiedUser.userRowId).toSeq().map(x=>x.get())
 
-  let rollingSum =  getAllRows(b.db, sql"""
-        select sum(gems)  over(order by rowId) as rolling from private.usergembalancechange where userrowid = ? order by rowid asc;
-    """, verifiedUser.userRowId).toSeq().map(x=> parseInt x[0])
+  let rollingSum =  fastRowsTyped[GemChangeEvent](b.db, sql"""
+        SELECT   time,
+                depositrowid IS not NULL,
+                potrowid IS NOT NULL,
+                matchwinningrowid IS NOT NULL,
+                withdrawalrowid IS NOT NULL,
+                sum(gems) OVER(ORDER BY rowid) AS rolling
+        FROM     private.usergembalancechange
+        WHERE    userrowid = ?
+        ORDER BY rowid ASC;
+    """, verifiedUser.userRowId, verifiedUser.userRowId).toSeq()
 
   let gemsWonByMatch = b.db.getAllRows(
     sql"""
@@ -849,6 +862,7 @@ proc getUserData(a : Request, b : ApiData) =
     where matchwinningrowid is not null and
     userRowId = ? """, verifiedUser.userRowId
   ).map(x=> (parseInt x[0], x[1]) ).keyval(x=> x[1], x=> x[0])
+
 
   print gemsWonByMatch
   let depositEvents = getDepositEvents(verifiedUser, b)
@@ -869,20 +883,31 @@ proc getUserData(a : Request, b : ApiData) =
   response[].email = verifiedUser.email
   response[].idVerified = verifiedUser.idVerified
   response[].gems = gems
+  return response[]
 
-  # print toJson response
+proc getUserData(a : Request, b : ApiData) =
+  let user = checkBarrer(a,b)
+  if user.isNone():
+    return
+  let verifiedUser = user.get()
 
-  var message = KeepAlivePacket(packetType : Query)
-  message.userRowId = verifiedUser.userRowId
+  let response =  getUserDataImpl(verifiedUser, b)
 
-  respondJson(a,b, true, response[])
+  respondJson(a,b, true, response)
 
 proc makeBet(a : Request, b : ApiData) =
   var verifiedUser : User
   var body : AllocateBetRequest
   ApiJsonRequest[AllocateBetRequest](a, b, body, verifiedUser)
 
-  let betResult = allocateBet(b.db, verifiedUser.userRowId, int body.matchIndex, int body.choiceIndex, body.amount)
+  let match =
+    try:
+      getRowTyped[Match](b.db, sql"select * from bets.match where matchId = ?", body.matchId).get()
+    except:
+      a.respond(404, "", respondPreFlight(a))
+      return
+  let matchIndex = match.rowId
+  let betResult = allocateBet(b.db, verifiedUser.userRowId, matchIndex, int body.choiceIndex, body.amount, body.anonymous)
 
   if betResult.isErr():
     var response : GenericResponse[string]
@@ -890,32 +915,59 @@ proc makeBet(a : Request, b : ApiData) =
     respondJson(a,b, false, response)
     return
 
-  let gemsByChoiceIndex = b.db.getAllRows(sql"select choiceIndex, sum(GemsBet) from bets.pots where matchid = ? group by choiceindex", body.matchIndex)
+  let gemsByChoiceIndex = b.db.getAllRows(sql"select choiceIndex, sum(GemsBet) from bets.pots where matchid = ? group by choiceindex", matchIndex)
 
   let numberOfOptions = parseUint b.db.getRow(sql"select NumberOfOptions from bets.Match where rowId = ?",
-      body.matchIndex)[0]
+      matchIndex)[0]
 
-  let userBet = parseUint b.db.getRow(sql"select sum(GemsBet) from bets.Pots where MatchId = ? and UserRowId = ?",
-      body.matchIndex, verifiedUser.userRowId)[0];
+  let userData = b.db.getRow(sql"select sum(GemsBet), Count(GemsBet) from bets.Pots where MatchId = ? and UserRowId = ?",
+      matchIndex, verifiedUser.userRowId);
 
-  var optionsToBet = initTable[uint, uint]()
+  let userBet = parseUint userData[0]
+  let count = parseUint userData[1]
+  var optionsToBet = initTable[string, uint]()
 
   var totalOnBet : uint
   for x in gemsByChoiceIndex:
     let choice = parseUint x[0]
     let gems = parseUint x[1]
     totalOnBet+=gems
-    optionsToBet[choice] = gems
+    optionsToBet[$choice] = gems
 
   for x in 1 .. numberOfOptions:
-    if x notin optionsToBet:
-      optionsToBet[x] = 0
+    if $x notin optionsToBet:
+      optionsToBet[$x] = 0
 
-  let totalLeft = optionsToBet[body.choiceIndex]
+  let totalLeft = optionsToBet[$body.choiceIndex]
   let totalRight =  totalOnBet-totalLeft
   let percentOfUserSide =  (int(userBet) / int totalLeft )*100
-  let returnRate =  (int(userBet) / int(totalOnBet) )
+  let returnRate =  (int(totalLeft+totalRight))/ int(totalleft)
   var betResponse : BetResponse
+
+  let betName =
+      if body.anonymous:
+        "Anonymous"
+      else:
+        verifiedUser.displayName
+  let com = 1-(match.commissionPercentage/100)
+  let obj = Bet(
+          gemsBet : uint floor(float(body.amount)*com),
+          choiceIndex : int body.choiceIndex,
+          pinnedBet : false,
+          name : betName,
+          timeBet : uint nowUtc(),
+          newBetter : count == 1
+        )
+
+  var packet = KeepAlivePacket(packetType: Query)
+
+  let push = BetPush(pushType : IndividualBet, bet : obj)
+  packet.message = toJson push
+  packet.path = "events"
+  packet.matchesKeys = some %*{
+    "MATCHID" : body.matchId
+  }
+  keepAliveChannel.send(packet)
 
   betResponse.returnRate = returnRate
   betResponse.totalOnBet = userBet
@@ -924,37 +976,40 @@ proc makeBet(a : Request, b : ApiData) =
   betResponse.percentageLeft = percentOfUserSide
   betResponse.indexToGems = optionsToBet
 
+  var userPacket = KeepAlivePacket(packetType: Query)
+  let newUserInfo = getUserDataImpl(verifiedUser, b)
+  userPacket.message = toJson newUserInfo
+  userPacket.path = "userevents"
+  userPacket.userRowId = verifiedUser.userRowId
+  keepAliveChannel.send(userPacket)
   respondJson(a,b, true, betResponse)
 
 proc getMatches(a : Request, b : ApiData)  =
-  const length = 60
-  let reject = shouldBeCached(a, length)
-  if reject:
-    a.respond(304, "")
-  else:
-    let data = fastRowsTyped[Match](b.db, sql"select * from bets.Match where IsActive = true")
-    .toSeq()
-    .keyVal(x=> x.get(). matchId, x=> x.get())
+  let data = fastRowsTyped[Match](b.db, sql"select * from bets.Match where IsActive = true")
+  .toSeq()
+  .keyVal(x=> x.get(). matchId, x=> x.get())
 
-    let shasum = $secureHash(toJson(data))
-    # print a.headers
-    if "If-None-Match" in a.headers:
-      if a.headers["If-None-Match"] != shasum:
-        a.respond(304, "")
-        return
-    let maxAge = {"Cache-Control" : "max-age=" & $length, "ETag" : shasum }.newTable()
-    respondJson(a, b, true, data, maxAge)
+  let shasum = $secureHash(toJson(data))
+  # print a.headers
+  if "If-None-Match" in a.headers:
+    if a.headers["If-None-Match"] != shasum:
+      a.respond(304, "")
+      return
+  let maxAge = {"ETag" : shasum }.newTable()
+  respondJson(a, b, true, data, maxAge)
 
 proc matchUpdates(a : Request, b : ApiData)  =
   if rejectEventSource(a):
     a.respond(406, "", respondPreflight(a))
 
   let uri = convertUriQueryToTable a.path
-  let matchId = getOrDefault(uri, "MATCHID", "")
-  if matchId == "":
-    a.respond(403, "", respondPreflight(a))
-    return
-
+  let matchId =
+    try:
+      toUUID(getOrDefault(uri, "MATCHID", ""))
+    except:
+      a.respond(403, "", respondPreflight(a))
+      return
+  echo matchId
   var bet =
     try:
       getRowTyped[Match](b.db, sql"select * from bets.Match where  MatchId = ?", matchId )
@@ -969,7 +1024,7 @@ proc matchUpdates(a : Request, b : ApiData)  =
       WITH choices AS (
           SELECT choiceIndex AS c
           FROM bets.pots
-          WHERE matchId = 4
+          WHERE matchId = ?
           GROUP BY choiceIndex
       )
       SELECT sub.gemsbet, sub.anonymous, displayName, c, TimeCreated
@@ -977,10 +1032,12 @@ proc matchUpdates(a : Request, b : ApiData)  =
       JOIN LATERAL (
           SELECT *
           FROM bets.pots
-          WHERE choiceIndex = choices.c order by gemsBet desc
+          WHERE choiceIndex = choices.c
+          and MatchId = ?
+          order by gemsBet desc
           LIMIT 1
       ) sub on true join private.Users on sub.userRowId = users.rowid
-    """, betValid.rowId
+    """, betValid.rowId, betvalid.rowid
   ).toSeq().map(x=>x.get())
 
 
@@ -996,7 +1053,7 @@ proc matchUpdates(a : Request, b : ApiData)  =
       WITH choices AS (
           SELECT choiceIndex AS c
           FROM bets.pots
-          WHERE matchId = 4
+          WHERE matchId = ?
           GROUP BY choiceIndex
       )
       SELECT sub.gemsbet, sub.anonymous, displayName, c, TimeCreated
@@ -1004,15 +1061,17 @@ proc matchUpdates(a : Request, b : ApiData)  =
       JOIN LATERAL (
           SELECT *
           FROM bets.pots
-          WHERE choiceIndex = choices.c order by timecreated desc
+          WHERE choiceIndex = choices.c and matchId = ? order by timecreated desc
           LIMIT 1
-      ) sub on true join private.Users on sub.userRowId = users.rowid; """
+      ) sub on true join private.Users on sub.userRowId = users.rowid; """,
+      betValid.rowId, betValid.rowId
   ).toSeq().map(x=> x.get())
 
   let choiceByUniqueBetters = fastRowsTyped[(int, int)](b.db, sql"""
     select ChoiceIndex, count(distinct(UserRowId))
-    from bets.pots where matchId = 4 group by choiceindex;
-    """).toSeq().map(x=> x.get())
+    from bets.pots where matchId = ? group by choiceindex;
+    """, betValid.rowId
+  ).toSeq().map(x=> x.get())
 
   let betsByChoice = fastRowsTyped[(int, uint)](b.db, sql"""
       select ChoiceIndex, sum(GemsBet) from bets.pots where matchId = ? group by ChoiceIndex;
@@ -1028,10 +1087,8 @@ proc matchUpdates(a : Request, b : ApiData)  =
   var latestBettersOutput = newSeq[Bet](betvalid.numOfOptions)
   var totalGems = newSeq[uint](betValid.numOfOptions)
   var totalBetters = newSeq[int](betValid.numOfOptions)
-  for x in 0..betValid.numOfOptions-1:
-    let choice = betsByChoice[x]
-    let index = choice[0]
-    totalGems[index-1] = choice[1]
+  for (choice, gems) in betsByChoice:
+    totalGems[choice-1] = gems
 
   for bet in largestBets:
     let choice = bet[3]
@@ -1052,7 +1109,7 @@ proc matchUpdates(a : Request, b : ApiData)  =
   push[].pinnedBets = pinnedOutput
   push[].gems = totalGems
   push[].uniqueBetters = totalBetters
-
+  push[].commissionPercentage = betValid.commissionPercentage
   let result = BetPush(pushType : LocalState, localBet : push[])
 
   var eventSourceHeaders = respondPreflight(a)
@@ -1222,7 +1279,6 @@ proc meow() =
     echo obj
     keepAliveChannel.send(packet)
     packet.path = "userevents"
-
     keepAliveChannel.send(packet)
     sleep 1000
 

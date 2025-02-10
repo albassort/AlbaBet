@@ -2,7 +2,7 @@
   import { events, stream } from 'fetch-event-stream';
   import { BarsOutline, UserSolid, ArrowLeftOutline } from 'flowbite-svelte-icons';
   import Router from './compnents/Router.svelte';
-  import { user, scroll, cacheData, page, betMeta } from './lib/store';
+  import { user, scroll, cacheData, page, betMeta, popupStore } from './lib/store';
   import A from './compnents/constituent/A.svelte';
   import {
     callAPI,
@@ -43,7 +43,7 @@
     await sleep(2499);
     showErrorPopup = false;
   }
-
+  popupStore.set(popup);
   function hide_window(scroll) {
     if (scroll) {
       document.querySelector('body').className = '';
@@ -89,7 +89,7 @@
               headers: {},
             },
             (obj) => {
-              console.log(obj.old);
+              user.set({ set: true, userInfo: obj });
             },
           );
           if (cached.set == false) {
@@ -181,7 +181,10 @@
                     <div id="icon">
                       <UserSolid />
                     </div>
-                    <p6>User Info</p6>
+
+                    <A href="/UserInfo/">
+                      <p6>User Profile</p6>
+                    </A>
                   </button>
                 </li>
                 <li>

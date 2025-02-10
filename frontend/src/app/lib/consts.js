@@ -68,7 +68,7 @@ export function logOut() {
   cacheData.set({ set: false });
   user.set({ set: false });
 }
-export async function callAPI(endPoint, params = null, showPopup) {
+export async function callAPI(endPoint, params = null, showPopup, test = false) {
   let token;
   let cache = get(cacheData);
   console.log(cache);
@@ -95,6 +95,9 @@ export async function callAPI(endPoint, params = null, showPopup) {
 
   if (fetchResult.ok) {
     showPopup(true, 'Api Call successful');
+    if (test) {
+      return await fetchResult.text();
+    }
     return await fetchResult.json();
   } else {
     let body = await fetchResult.text();
@@ -103,7 +106,7 @@ export async function callAPI(endPoint, params = null, showPopup) {
   }
 }
 
-export async function callAPIPost(endPoint, obj, showPopup) {
+export async function callAPIPost(endPoint, obj, showPopup, test = false) {
   return callAPI(
     endPoint,
     {
@@ -115,6 +118,7 @@ export async function callAPIPost(endPoint, obj, showPopup) {
       body: JSON.stringify(obj),
     },
     showPopup,
+    test,
   );
 }
 
@@ -152,6 +156,7 @@ export async function newEventStreamsFetch(endPoint, options, callback, abort) {
   for await (let event of events) {
     console.log(event.data);
     let data = JSON.parse(event.data);
+    console.log(data);
     callback(data);
   }
 }

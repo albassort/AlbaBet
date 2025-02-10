@@ -49,18 +49,22 @@
     }
   }
   #icon {
-    min-height: 1.3rem;
-    min-width: 1.3rem;
+    margin-top: auto;
+    margin-bottom: auto;
+    height: 50%;
+    width: 10%;
   }
+
   #container {
     all: initial;
     color: var(--TextColor);
-    height: 20px;
+    height: 100%;
     background-color: var(--HighlightTone2);
     overflow-x: hidden;
     overflow-y: hidden;
-
+    font-size: 80%;
     display: flex;
+    justify-content: center;
   }
   #container:hover {
     cursor: grabbing;

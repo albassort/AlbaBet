@@ -251,7 +251,7 @@ const insertMatch = sql"""
 
     ) returning rowid"""
 
-const allocateBetPrepared = sql"select AllocateBet(?,?,?,?)"
+const allocateBetPrepared = sql"select AllocateBet(?,?,?,?,?)"
 
 const generateRandomBetsPrepared = sql"""
                 SELECT AllocateBet(RowId, ?, PRIVATE.RAND(?), PRIVATE.Rand(Floor(gems / 100)))
@@ -350,8 +350,8 @@ proc createNewMatch*(db : DbConn, title, description : string, choices : seq[str
 proc generateRandomBets*(db : DbConn, MatchId,  choiceIndexLength : uint) =
   db.exec(generateRandomBetsPrepared, MatchId, choiceIndexLength)
 
-proc allocateBet*(db : DbConn, userId, matchId, choiceIndex : int, gems : uint) : Result[int, DbExceptions] =
-  let enumResult = parseInt db.getRow(allocateBetPrepared, userId, matchId, choiceIndex, gems)[0]
+proc allocateBet*(db : DbConn, userId, matchId, choiceIndex : int, gems : uint, anonymous : bool = false) : Result[int, DbExceptions] =
+  let enumResult = parseInt db.getRow(allocateBetPrepared, userId, matchId, choiceIndex, gems, anonymous)[0]
 
   case enumResult
     of -1:
@@ -517,8 +517,6 @@ when isMainModule:
   let db = makeNewDbConn()
 
   let now = int now().utc().toTime().toUnix()
-  let matchId = createNewMatch(db, "!#$", "test", @["a","b"], @["!", "!"], 3.0, now+20000).get()
+  let matchId = createNewMatch(db, "!#$", "test", @["a","b"], @["!", "!"], 3.0, now+200000).get()
   echo matchId
-  discard allocateBet(db, 1004, matchId, 1, 2000)
-  discard allocateBet(db, 1005, matchId, 2, 2000)
-  discard allocateBet(db, 1006, matchId, 2, 2000)
+  echo db.getRow(sql"select MatchId from bets.Match where rowid = ? ", matchId)

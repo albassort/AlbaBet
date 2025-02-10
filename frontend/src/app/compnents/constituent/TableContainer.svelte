@@ -16,7 +16,7 @@
     background-color: #efefef;
   }
   #table-holder {
-    width: 100%;
+    width: 95%;
     margin-left: 2%;
     margin-right: 2%;
     display: grid;

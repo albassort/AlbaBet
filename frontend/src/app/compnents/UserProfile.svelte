@@ -24,7 +24,6 @@
       return;
     } else {
       getTotalDeposit();
-      unsub();
     }
   });
 
@@ -87,13 +86,42 @@
       },
       bindto: '#donutchart',
     });
-    let changeOverTime = structuredClone($user.userInfo.gemChangeOverTime);
+    let changeOverTime = structuredClone(
+      $user.userInfo.gemChangeOverTime.map((x) => x.currentGems),
+    );
     changeOverTime.unshift('gems');
+
+    let time = structuredClone($user.userInfo.gemChangeOverTime.map((x) => x.time * 1000));
+    time.unshift('x');
     console.log(changeOverTime);
     bb.generate({
       data: {
-        columns: [changeOverTime],
+        x: 'x',
+        columns: [changeOverTime, time],
         type: 'line', // for ESM specify as: line()
+      },
+      axis: {
+        x: {
+          min: time[1] - 6000,
+          max: time[time.length - 1] + 6000,
+          type: 'timeseries',
+          tick: {
+            format: '%Y-%m-%d',
+          },
+        },
+      },
+
+      grid: {
+        y: {
+          lines: [
+            {
+              value: time[1],
+              text: 'Label with some bublly background',
+              position: 'middle',
+              axis: 'gems',
+            },
+          ],
+        },
       },
       line: {
         point: ['data1'],
@@ -343,7 +371,6 @@
   }
   :global(#linePoint *) {
     stroke-width: 4px;
-    font-size: 0.9vw;
   }
   #container {
     width: 100%;

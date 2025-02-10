@@ -155,7 +155,7 @@ create table private.UserLoginEvent (
     LoginTokenRowId integer references private.AdminLoginCode (RowId)
 );
 
-create table private.UserDepositEvent (
+create table private.userdepositevent (
    --TODO: ADD IS ACTIVE
     RowId SERIAL PRIMARY KEY,
     UserRowId Integer references private.Users (RowId) not null,
@@ -169,6 +169,7 @@ create table private.UserDepositEvent (
     Finished bool not null default false,
     Expired bool not null default false,
     TimeEnded timestamp null,
+    --TODO: Get the transaction ids and put them here
     PreBetId int references DepositPreBet(rowid)
 );
 
@@ -387,7 +388,7 @@ create table private.IdVerificationJudgements(
 );
 
 CREATE OR REPLACE FUNCTION AllocateBet
-(TargetUserRowId int, MatchRowId int, TargetChoiceIndex int, GemsChange decimal)
+(TargetUserRowId int, MatchRowId int, TargetChoiceIndex int, GemsChange decimal, Anonymous bool)
 RETURNS integer AS
 $$
 DECLARE
@@ -439,11 +440,13 @@ BEGIN
                 (matchid,
                 userrowid,
                 choiceindex,
-                gemsbet)
+                gemsbet,
+                anonymous)
     VALUES     (matchrowid,
                 targetuserrowid,
                 targetchoiceindex,
-                submissiongems)
+                submissiongems,
+                anonymous)
     returning rowid INTO potrowid;
 
     INSERT INTO private.usergembalancechange

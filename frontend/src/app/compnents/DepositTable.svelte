@@ -54,29 +54,7 @@
             </td>
             <td>{row.timeCompleted ? row.timeCompleted : ''}</td>
             <td>
-              <Copyable text={row.receivingAddress} />
-            </td>
-          </tr>
-
-          <tr>
-            <td class="gems-deposit">
-              {row.resultGems}
-            </td>
-            <td>
-              {formatTime(row.timeStarted)}
-            </td>
-            <td>
-              {row.coinType}
-            </td>
-            <td>
-              {row.depositAmount}
-            </td>
-            <td>
-              {row.finished}
-            </td>
-            <td>{row.timeCompleted ? row.timeCompleted : ''}</td>
-            <td>
-              <Copyable text={row.receivingAddress} />
+              <Copyable maxLength={16} text={row.receivingAddress} />
             </td>
           </tr>
         {/each}
@@ -91,7 +69,7 @@
     margin-left: auto;
     margin-right: auto;
 
-    font-size: 1.4vw;
+    font-size: 1.5vw;
   }
   #head {
     margin-top: 1vw;
