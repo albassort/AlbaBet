@@ -39,6 +39,7 @@ button {
   color: var(--TextColor);
   border: 2px solid var(--BackTone1);
   background-color: var(--BackTone3);
+
   text-align: center;
   transition: background-color, 100ms;
 
@@ -54,4 +55,21 @@ button:active {
 
 .flex-row {
   display: flex;
+}
+
+select {
+  color: var(--TextColor);
+  background: var(--BackTone1);
+  border: 2px solid var(--HighlightTone2);
+}
+h1, h2, h3, h4, h5, h6 {
+   font-family: "Oswald", serif; 
+}
+icon {
+  font-family: 'Material Icons';  /* Use the correct font */
+}
+input{
+  background-color : var(--BackTone1);
+  border : 1px solid var(--HighlightTone1);
+  color: var(--TextColor)
 }

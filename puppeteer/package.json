@@ -1,0 +1,10 @@
+{
+  "dependencies": {
+    "async-lock": "^1.4.1",
+    "node-unix-socket": "^0.2.7",
+    "pupeteer": "^0.0.1",
+    "puppeteer": "^24.2.1",
+    "puppeteer-extra": "^3.3.6",
+    "puppeteer-extra-plugin-stealth": "^2.11.2"
+  }
+}

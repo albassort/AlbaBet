@@ -160,7 +160,7 @@ type
         matchesKeys : Option[JsonNode]
         sql : Option[SqlQuery]
   CompressionOptions = enum
-    None, ZSTD, BR
+    None = "", ZSTD = "zstd", BR = "br"
   UserWithdrawalEventPublic* = object
     withdrawalTargetName* : string
     time* : Unix
@@ -225,7 +225,6 @@ proc displayOrAnon(name : string, anon : bool) : string =
       "ANONYMOUS"
     else:
       name
-
 proc getBearer(a : Request) : Option[string] =
   if "Authorization" notin a.headers:
     return none[string]()
@@ -375,22 +374,26 @@ template logException[T](a : Request, b : ApiData, params : T,  bodyName = "", b
   except:
     echo (a.path, toJson params, bodyName, procName())
 
-proc makeJsonHeaders(a : Request, compressionMethod : var CompressionOptions) : TableRef[string, string] =
-  result = respondPreflight(a)
-  result["Content-Type"] = "application/json"
-
-
+proc getCompresionMethod(a : Request) : CompressionOptions =
   if "Accept-Encoding" notin a.headers:
-    compressionMethod = None
+    result = None
     return
   else:
     let options = a.headers["Accept-Encoding"].split(", ").toHashSet()
     if "zstd" in options:
-      compressionMethod = ZSTD
+      result = ZSTD
     elif "br" in options:
-      compressionMethod = BR
+      result = BR
+    else:
+      result = None
 
-    result["Content-Encoding"] =
+proc makeJsonHeaders(a : Request, compressionMethod : var CompressionOptions) : TableRef[string, string] =
+  result = respondPreflight(a)
+  result["Content-Type"] = "application/json"
+
+  compressionMethod = getCompresionMethod(a)
+
+  result["Content-Encoding"] =
       case compressionMethod:
         of ZSTD:
           "zstd"
@@ -399,26 +402,34 @@ proc makeJsonHeaders(a : Request, compressionMethod : var CompressionOptions) : 
         of None:
           return
 
-template respondJson[T](a : Request, b : ApiData, successful : bool, params : T, customHeaders : TableRef[string, string] = nil) =
-  let response = makeResponse(successful, params)
-  var compressionMethod : CompressionOptions
-  var headers = makeJsonheaders(a, compressionMethod)
-  let compressedResponse =
-    case compressionMethod
+proc compressData(a : CompressionOptions, body : string) : string =
+  result =  
+    case a:  
       of ZSTD:
-        let compressed = compress(response, level=22)
+        let compressed = compress(body, level=22)
         let compressedString = newString(compressed.len)
         copyMem(addr compressedString[0], addr compressed[0], compressed.len)
         compressedString
       of BR:
-        compressBrotli(response)
+        #TODO FIgure out why this takes so long
+        compressBrotli(body)
       of None:
-        response
+        body 
 
+
+template respondJson[T](a : Request, b : ApiData, successful : bool, params : T, customHeaders : TableRef[string, string] = nil) =
+  let t1 = getMonoTime()
+  let response = makeResponse(successful, params)
+  var compressionMethod : CompressionOptions
+  var headers = makeJsonheaders(a, compressionMethod)
+  echo getMonoTime()-t1
+  let compressedResponse = compressData(compressionMethod, response)
   headers["content-length"] = $(compressedResponse.len)
   if customHeaders != nil:
     for (key,pair) in customHeaders.pairs:
       headers[key] = pair
+  
+  echo getMonoTime()-t1
   a.respond(200, compressedResponse, headers)
 
 proc makeResponse[T](successful : bool, a : T) : string =
@@ -663,6 +674,7 @@ proc register(a : Request, b : ApiData) =
   if signupResult.isErr():
     let err = signUpResult.error()
 
+    a.respond(503, $err, respondPreflight(a))
     return
 
   login(a,b)
@@ -793,12 +805,10 @@ proc createWithdrawalEvent(a : Request, b : ApiData) =
 proc getUserDataImpl(verifiedUser : User, b : ApiData) : UserDataResponse =
   let gems = parseUint b.db.getRow(sqL"select gems from private.userData where rowId = ?", verifiedUser.userRowId)[0]
   let withdrawalTargets = fastRowstyped[WithdrawalTargets](b.db, sql"select * from private.WithdrawalTargets where UserRowId = ? order by TimeAdded asc", verifiedUser.userRowId).toSeq().map(x=>x.get())
-  var publicWithdrawalTargets =  initTable[string, WithdrawalTargetsPublic]()
-  for x in 0 .. withdrawaltargets.high:
-    let target =  withdrawaltargets[x]
-    if not target.isActive:
-      continue
-
+  var publicWithdrawalTargets = initTable[string, WithdrawalTargetsPublic]() 
+  for x in 0 .. withdrawaltargets.high: 
+    let target =  withdrawaltargets[x] 
+    if not target.isActive: continue
     let public = new WithdrawalTargetsPublic
     copyToSubset(target, public[])
     publicWithdrawalTargets[public.name] = public[]
@@ -984,19 +994,40 @@ proc makeBet(a : Request, b : ApiData) =
   keepAliveChannel.send(userPacket)
   respondJson(a,b, true, betResponse)
 
+proc getAllMatches(a : Request, b : ApiData) =
+  let matches = fastRowsTyped[(int, string, int, int)](b.db, sql"select pots.MatchId, Match.MatchId, ChoiceIndex, sum(GemsBet) from bets.pots join bets.Match on Match.rowid = pots.MatchId group by pots.Matchid, Match.MatchId, ChoiceIndex order by pots.matchid, choiceIndex;").toSeq().map(x=> x.get()).groupBy(x=> x[1], x=> x) 
+  var result = newJObject()
+  for (key,val) in matches.pairs:
+    result[key] = newJObject() 
+    var gemsOrdered = newSeq[int](2)
+    for x in val:
+      let index = x[2]-1
+      echo gemsOrdered
+      if index >= gemsOrdered.len:
+        gemsOrdered.setLen(index+1)
+      echo gemsOrdered
+      echo index
+      gemsOrdered[index] = x[3]
+  
+    result[key]["gems"] = %* gemsOrdered
+  respondJson(a,b, true, result)
+
 proc getMatches(a : Request, b : ApiData)  =
+  let t1 = getMonoTime()
   let data = fastRowsTyped[Match](b.db, sql"select * from bets.Match where IsActive = true")
   .toSeq()
   .keyVal(x=> x.get(). matchId, x=> x.get())
-
+  echo getMonoTime()-t1
   let shasum = $secureHash(toJson(data))
   # print a.headers
+  echo getMonoTime()-t1# 
   if "If-None-Match" in a.headers:
-    if a.headers["If-None-Match"] != shasum:
+    if a.headers["If-None-Match"] == shasum:
       a.respond(304, "")
       return
   let maxAge = {"ETag" : shasum }.newTable()
   respondJson(a, b, true, data, maxAge)
+  echo getMonoTime()-t1
 
 proc matchUpdates(a : Request, b : ApiData)  =
   if rejectEventSource(a):
@@ -1126,6 +1157,40 @@ proc matchUpdates(a : Request, b : ApiData)  =
   keepAliveChannel.send(message[])
   #  TODO: Maybe, when i use LMDB fast storage, just do a keyval thing here
 
+proc taken(a : Request, b : ApiData) =
+
+  let uri = convertUriQueryToTable a.path
+  let col = getOrDefault(uri, "TYPE", "")
+  let val = getOrDefault(uri, "VAL", "")
+  if val == "" or col == "" or val.high > 64 or val.contains(" "):
+    echo uri
+    echo val
+    echo col
+    a.respond(403, "", respondPreflight(a))
+    return
+
+  let boolConversionTable = {"f" : false, "t" : true}.toTable()
+  var output = true
+  let found =
+    case col:
+      of "username":
+        b.db.getRow(sql"""
+            select count(username) = 1 from private.Users where Username = ?
+          """, val)[0]
+      of "displayname":
+        b.db.getRow(sql"""
+          select count(DisplayName) = 1 from private.Users where DisplayName = ?
+          """, val)[0]
+      of "email":
+        b.db.getRow(sql"""
+          select count(email) = 1 from private.Users where email = ?
+        """, val)[0]
+      else:
+        ""
+
+  let result = boolConversionTable[found]
+
+  respondJson(a,b, true, result)
 
 proc manageKeepAliveConnections()  {.gcsafe, thread.} =
   const connectionSchema = staticRead("connections.sql")
@@ -1250,6 +1315,48 @@ proc manageKeepAliveConnections()  {.gcsafe, thread.} =
     sleep 5
     echo numOfConnections
 
+proc getImage(a : Request, b : ApiData) =
+  
+  let uri = convertUriQueryToTable a.path
+  let col = getOrDefault(uri, "TYPE", "")
+  let val = getOrDefault(uri, "VAL", "")
+  let image = 
+    case col:
+      of "uuid":
+        let uuid = toUUID(col)
+        b.db.getRow(sql"select Sha1Sum, Image, ImageId, ImageFormat, VanityUrl from meta.Images where ImageId = ?", uuid)
+      of "url":
+        b.db.getRow(sql"select Sha1Sum, Image, ImageId, ImageFormat, VanityUrl from meta.Images where VanityUrl = ?",val)
+      else:
+        respond(a, 503, "", respondPreflight(a))
+        return
+
+  if image[1] == "":
+      respond(a, 404, "", respondPreflight(a))
+      return
+
+  if "If-None-Match" in a.headers:
+    if a.headers["If-None-Match"] == image[0]: 
+      respond(a, 304, "", respondPreflight(a))
+      return
+
+
+  var headers = respondPreflight(a) 
+  let compression = getCompresionMethod(a)
+  if compression != None:
+    headers["Content-Encoding"] = $compression
+  
+  echo compression 
+  headers["Content-Type"] = "image/" & "jpeg" 
+  let imageDecoded = decode(image[1])
+  #TODO --- Mutate?
+  let compressed = compressData(compression, imageDecoded)
+  headers["Content-Length"]= $compressed.len  
+  headers["ETag"] = image[0] 
+
+  a.respond(200, compressed, headers) 
+
+
 proc meow() =
   while true:
     let weight = rand(1 .. 100)
@@ -1300,6 +1407,7 @@ proc scheduledTasks() {.thread, gcsafe.} =
   tasks.every(cron({11,31,51}, x, x, x, x)) do ():
     let dbDump = getDatabaseDump("password")
     db.exec(sql"insert into DatabaseBackup(Backup) values (?)", dbDump.encode());
+    db.exec(sql"VACUUM;")
   #Single Withdrawal Request
   tasks.every(cron(x/5, x, x, x, x)) do ():
     let usersToUpdate = validateAllSingleWithdrawal(b.cryptoClients, b.db)
@@ -1309,6 +1417,7 @@ proc scheduledTasks() {.thread, gcsafe.} =
     let users = validateGroupWithdrawalBTC(b.cryptoClients.btc, b.db)
   {.gcsafe.}:
     tasks.start()
+
 let db = makeNewDbConn()
 var t : Thread[void]
 var t2 : Thread[void]
@@ -1335,6 +1444,9 @@ paths["bet"] = makeBet
 paths["getadmincode"] = generateAdminLoginCode
 paths["getmatches"] = getMatches
 paths["events"] = matchUpdates
+paths["taken"] = taken
+paths["getAllMatches"] = getAllMatches
+paths["cdn"] = getImage
 # let signingKey = newSubkey({ForSigning})
 # let transportKey = newSubkey({ForTransport, ForStorageEncryption})
 # let certUnencrypted = newCert(@[signingKey, transportKey])

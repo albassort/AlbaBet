@@ -27,7 +27,11 @@ type
     isActive* : bool
     isAdminProtected* : bool
     pgpPubKey* : Option[string]
-    SpecialRoles* : seq[string]
+    specialRoles* : seq[string]
+    promoCodesOwned*: seq[string]
+    promoCode*: Option[string]
+    influencer*: bool
+    influencerLinks*: JsonNode
   UserDepositEvent* = object
     rowId* : int
     userRowId* : int

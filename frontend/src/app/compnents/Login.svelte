@@ -2,41 +2,19 @@
   let loginRequest = { username: '', password: '', email: '' };
   import InputText from './constituent/InputText.svelte';
   import { cacheData } from '@app/lib/store';
-  import { callAPIPost, callAPIGet } from '../lib/consts';
+  import { callAPIPost, callAPIGet, login } from '../lib/consts';
   import { user } from '@app/lib/store';
   import A from './constituent/A.svelte';
   export let popup;
   async function doLogin() {
-    console.log(loginRequest);
-    let result = await callAPIPost('login', loginRequest, popup);
-    if (result == null) {
-      return;
-    }
-
-    let token = result.body.token;
-    let newCache = {};
-    newCache.set = true;
-    newCache.token = token;
-    cacheData.set(newCache);
-    document.cookie = `auth=${token}; Path=/;`;
-    console.log('SET!!!!!!!!!!' + document.cookie);
-
-    let userInfo = await callAPIGet('userinfo', popup, token);
-    if (userInfo == null) {
-      return;
-    }
-
-    newCache.userInfo = userInfo.body;
-    console.log(newCache);
-    cacheData.set(newCache);
-    user.set({ set: true, userInfo: userInfo.body });
+    login(loginRequest);
   }
 </script>
 
 <div id="fields">
   <h3>Hey! Welcome Back! Login:</h3>
   <form on:submit={(e) => e.preventDefault()}>
-    <InputText rqeuired bind:text={loginRequest.username} placeholder="Username" />
+    <InputText required bind:text={loginRequest.username} placeholder="Username" />
     <InputText
       required
       autocomplete="email"
@@ -55,11 +33,15 @@
 
 <style>
   #fields {
-    margin-top: 30px;
+    width: 35vw;
     gap: 3px;
     display: flex;
     flex-direction: column;
+    padding: 1vw;
+    color: var(--TextColor);
+    background: var(--BackTone0);
   }
+
   #spacer {
     margin-bottom: 30px;
   }
@@ -75,5 +57,10 @@
   }
   a {
     color: black;
+  }
+  form {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
   }
 </style>

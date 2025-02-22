@@ -40,7 +40,6 @@ create table profiling.GeneralProfile(
     DiscordMessage text,
     DiscordChannel decimal,
     ExceptionText JSON,
-    constraint MCheck check ((DiscordMessageSent = false and DiscordMessage is null) or (DiscordMessageSent = true and DiscordMessage is not null) )
 );
 
 create table private.Users (
@@ -57,7 +56,28 @@ create table private.Users (
     IsAdminProtected bool not null default false,
     PGPPubKey text,
     SpecialRoles varchar(8)[] not null default '{}',
+    PromoCodesOwned varchar(16)[] not null default '{}',
+    PromoCode varchar(16),
+    Influencer bool default false not null,
+    InfluencerLinks json default '{}' not null,
+
     constraint MandatePgP check ((isadminprotected = false and pgppubkey is null)  or (isadminprotected = true and pgppubkey is not null))
+);
+
+create table meta.Images (
+  RowId serial primary key,
+  Sha1Sum varchar(40),
+  Image text not null,
+  ImageId UUID not null default uuid_generate_v1mc(),
+  ImageFormat varchar(12) not null,
+  VanityUrl varchar(64) unique
+);
+
+create table meta.PromoCodes(
+    TimeCreated Timestamp default utc(),
+    Code varchar(16) not null,
+    CommissionPercent decimal not null,
+    UserRowId Integer references private.Users (RowId) not null
 );
 
 create table bets.Match (
@@ -388,7 +408,11 @@ create table private.IdVerificationJudgements(
 );
 
 CREATE OR REPLACE FUNCTION AllocateBet
-(TargetUserRowId int, MatchRowId int, TargetChoiceIndex int, GemsChange decimal, Anonymous bool)
+(TargetUserRowId int,
+MatchRowId int,
+TargetChoiceIndex int,
+GemsChange decimal,
+Anonymous bool)
 RETURNS integer AS
 $$
 DECLARE
@@ -399,8 +423,12 @@ DECLARE
     submissionGems decimal;
     PotRowId int;
     BalanceChangeId int;
+    UserPromoCode varchar(16);
+    Promo RECORD;
+    PromoGems decimal;
 BEGIN
     select Gems INTO UserGems from private.UserData where rowId = TargetUserRowId;
+    select PromoCode INTO UserPromoCode from private.UserData where rowId = TargetUserRowId;
 
     IF UserGems IS NULL THEN
         RAISE NOTICE 'No user found with TargetUserRowId %', TargetUserRowId;
@@ -432,9 +460,19 @@ BEGIN
 
     houseGems := CEIL(commissionpercentage*GemsChange);
     submissionGems := GemsChange-houseGems;
+
+    IF UserPromoCode IS NOT NULL THEN
+
+        raise notice 'PROMOCODE NOT NULL: %', UserPromoCode;
+        select * into Promo from meta.PromoCodes where PromoCodes.Code = UserPromoCode;
+        PromoGems := (Promo.CommissionPercent/100)*houseGems;
+        houseGems :=  houseGems-PromoGems;
+    END IF;
+
     raise notice 'houseGems: %', houseGems;
     raise notice 'submissionGems: %', submissionGems;
 
+    raise notice 'promoGems: %', PromoGems;
 
     INSERT INTO bets.pots
                 (matchid,
@@ -460,12 +498,30 @@ BEGIN
 
     VALUES     (TargetUserRowId,
                 gemschange*-1,
-                potrowid, true,
+                potrowid,
+                true,
                 submissiongems,
                 houseGems
                 )
                 returning rowId into BalanceChangeId;
 
+
+    IF UserPromoCode IS NOT NULL THEN
+        INSERT INTO private.usergembalancechange
+                        (userrowid,
+                        gems,
+                        potrowid,
+                        Taxed
+                        )
+
+            VALUES     (Promo.UserRowid,
+                        PromoGems,
+                        potrowid,
+                        false
+                        )
+                        returning rowId into BalanceChangeId;
+
+    END IF;
     insert into private.HouseProfits(Gems, BalanceChangeId) Values(houseGems, BalanceChangeId);
     return potrowid;
 EXCEPTION

@@ -125,8 +125,6 @@ proc signUp*(db : DbConn, userName, displayName, password, email : string, isAdm
   if 3 >= userName.len or userName.len >= 26:
     return err PasswordCannotBePublic
 
-  if userName == displayName:
-    return err DisplayNameCannotEqualUserName
   if password == displayName:
     return err DisplayNameCannotEqualUserName
   if password == userName:
@@ -500,6 +498,7 @@ proc validateGroupWithdrawalBTC*(client : BTCClient, db : DbConn)  : Result[Hash
       outputs[address] = btcValue
   echo rows
   var feeResult = 0.0
+
   let transId = sendBTC(db, client, outputs, uint 6, feeResult)
   if transId.isErr():
     if transId.error() == FailedToInsertTransaction:

@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <arpa/inet.h>
 #include <sys/socket.h>
-
+#include <unistd.h>
 
 char* globalStr;
 u64snowflake channel;
@@ -20,6 +20,7 @@ enum verbs{
     SEND_MESSAGE = 3,
     ELSE = 4
 };
+
 bool successful = false;
 void* done(struct discord *client, struct discord_response *resp){
     successful = true;
@@ -54,7 +55,7 @@ bool handleRequest(enum verbs verb, uint64_t channel, char* payload){
             if (isSet){
                 // printf("channel: %ld, message %s \n", channel, payload);
                 struct discord_create_message params = { .content = payload };
-                struct discord_ret_message returnCallback = {.done = &done, .fail = &fail, .sync = DISCORD_SYNC_FLAG };
+                struct discord_ret_message returnCallback = {.done = (void*)&done, .fail = (void*)&fail, .sync = DISCORD_SYNC_FLAG };
                 discord_create_message(client, channel, &params, &returnCallback);
                 return successful;
             }
@@ -115,7 +116,7 @@ int run_discord_server(uint16_t port) {
             strcpy(payload, &buffer[9]);
             // printf("verb: %d\n", verb);
             bool requestResult = handleRequest(verb, *channelFromBuffer, payload);
-            int sent = send(client_fd, &requestResult, 1, NULL);
+            int sent = send(client_fd, &requestResult, 1, 0);
 
             if (0 > sent){
                 close(client_fd);

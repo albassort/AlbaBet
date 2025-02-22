@@ -43,16 +43,11 @@
     animation: draw 3s ease forwards;
   }
 
-  @keyframes draw {
-    to {
-      stroke-dashoffset: 0;
-    }
-  }
   #icon {
     margin-top: auto;
     margin-bottom: auto;
-    height: 50%;
-    width: 10%;
+    height: 1em;
+    width: 1em;
   }
 
   #container {
@@ -65,6 +60,7 @@
     font-size: 80%;
     display: flex;
     justify-content: center;
+    width: 100%;
   }
   #container:hover {
     cursor: grabbing;

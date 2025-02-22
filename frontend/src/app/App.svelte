@@ -2,7 +2,15 @@
   import { events, stream } from 'fetch-event-stream';
   import { BarsOutline, UserSolid, ArrowLeftOutline } from 'flowbite-svelte-icons';
   import Router from './compnents/Router.svelte';
-  import { user, scroll, cacheData, page, betMeta, popupStore } from './lib/store';
+  import {
+    user,
+    loginSignupStore,
+    scroll,
+    cacheData,
+    page,
+    betMeta,
+    popupStore,
+  } from './lib/store';
   import A from './compnents/constituent/A.svelte';
   import {
     callAPI,
@@ -29,6 +37,9 @@
   import { Li } from 'flowbite-svelte';
   import BetMain from './compnents/BetMain.svelte';
   import UserProfile from './compnents/UserProfile.svelte';
+  import ModalTest from './compnents/constituent/ModalTest.svelte';
+  import LoginOrSignup from './compnents/LoginOrSignup.svelte';
+  import MatchSearch from './compnents/MatchSearch.svelte';
 
   let mainHeight = 84;
   let currentUrl = window.location.href;
@@ -54,54 +65,18 @@
 
   $: $scroll.set, hide_window($scroll.set);
   //  function disableScroll() {}
-  console.log($user);
   let disableScroll = true;
   let userEvents;
   async function eventTest() {}
   $: hide_window(disableScroll);
   onMount(async () => {
+    console.log($user);
     Object.entries(style).forEach((x) => {
       document.documentElement.style.setProperty(`--${x[0]}`, x[1]);
     });
     await callAPIGet('getmatches', popup).then((metadata) => {
       betMeta.set(metadata.body);
     });
-    console.log($betMeta);
-    console.log(document.cookie);
-    console.log('set');
-    let cache = localStorage.getItem('cache');
-    console.log(cache);
-    if (cache !== 'undefined' && cache != 'null' && cache !== null) {
-      let cached = JSON.parse(cache);
-      cacheData.set(cached);
-      console.log(cached);
-      user.set({ set: true, userInfo: cached.userInfo });
-      void callAPIGet('userinfo', popup, cached.token).then((userInfo) => {
-        if (userInfo) {
-          cached.userInfo = userInfo.body;
-          cacheData.set(cached);
-          user.set({ set: true, userInfo: userInfo.body });
-
-          void newEventStreamsFetch(
-            '/userevents',
-            {
-              method: 'GET',
-              headers: {},
-            },
-            (obj) => {
-              user.set({ set: true, userInfo: obj });
-            },
-          );
-          if (cached.set == false) {
-            return;
-          }
-        }
-      });
-      console.log($betMeta);
-    } else {
-      cacheData.set({ set: false });
-      console.log('SETTING!!!');
-    }
   });
 
   let showUserMenu = false;
@@ -132,12 +107,33 @@
     '/match': BetMain,
     '/Partnerships': Partners,
     '/UserInfo': UserProfile,
+    '/SignUp': SignUp,
+    '/LoginOrSignup': LoginOrSignup,
+    '/Testing': MatchSearch,
   };
   window.addEventListener('popstate', (e) => {
     page.set(window.location.pathname);
   });
+
+  let showLogin = false;
+  let showSignUp = false;
+  let showLoginOrSignup = false;
+  function showLOS() {
+    showLoginOrSignup = true;
+  }
+
+  loginSignupStore.set(showLOS);
 </script>
 
+<ModalTest bind:showModal={showLogin}>
+  <Login />
+</ModalTest>
+<ModalTest bind:showModal={showSignUp}>
+  <SignUp />
+</ModalTest>
+<ModalTest bind:showModal={showLoginOrSignup}>
+  <LoginOrSignup />
+</ModalTest>
 <main id="main">
   <div>
     <div class={showErrorPopup ? 'show' : ''} id="exception-popup">
@@ -159,7 +155,7 @@
         <a>Bet</a>
       </div>
       <div id="user-info">
-        {#if $user.userInfo !== undefined}
+        {#if $user && $user.set != false}
           <div id="gems">
             <p4>{$user.userInfo.gems} GEMS'</p4>
           </div>
@@ -204,8 +200,9 @@
             {/if}
           </div>
         {:else}
-          <div id="login">
-            <A href="/login/">Login!</A>
+          <div>
+            <button on:click={() => (showLogin = true)} id="login"> Login </button>
+            <button on:click={() => (showSignUp = true)} id="signup"> Sign Up</button>
           </div>
         {/if}
       </div>
@@ -244,7 +241,6 @@
   a:hover {
     color: red;
   }
-
   #top-padder {
   }
   #bottom-padder {
@@ -292,11 +288,9 @@
   a {
     font-size: 1.6vw;
   }
-
   footer {
     height: 20vh;
     margin-top: 10vh;
-
     margin-left: 15vw;
     margin-right: 15vw;
   }
@@ -308,7 +302,6 @@
   }
   #footer-right {
     text-align: right;
-
     float: right;
   }
   #footer-left {
@@ -320,7 +313,6 @@
   }
   #true-body {
     min-height: 85vh;
-
     border: solid black 1px;
     display: flex;
     justify-content: center;
@@ -360,9 +352,7 @@
     height: fit-content;
     white-space: nowrap;
     font-size: 1.2vw;
-
     display: flex;
-
     text-align: center;
     justify-content: center;
     align-items: center;
@@ -387,18 +377,24 @@
     margin-top: auto;
   }
   #login {
-    text-align: right;
-    width: 100%;
+    text-align: center;
+    width: 50%;
     margin-right: 10px;
   }
-
+  #signup {
+    background: var(--HighlightTone2);
+    border: 0.5 solid HighlightTone0;
+    width: 50%;
+  }
+  #signup:hover {
+    background: var(--BackTone3);
+  }
   #icon {
     width: 20px;
     display: flex;
     justify-items: center;
     vertical-align: center;
   }
-
   #dropdown {
     z-index: 999;
     display: grid;
@@ -449,15 +445,12 @@
     justify-content: space-between;
     align-items: center;
   }
-
   #bar-outline {
     margin-left: 4px;
     display: flex;
     height: 1.9vw;
     vertical-align: center;
   }
-  /* font-size: 20px;
-  }*/
   a {
     font-size: 20px;
   }

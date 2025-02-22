@@ -27,11 +27,14 @@
   .input-wrapper {
     display: flex;
     flex-direction: column;
-    border: 1px solid black;
+
+    border: 2px solid var(--BackTone2);
     height: 2rem;
     justify-content: center;
     border-radius: 8px;
     border-radius: 8px;
+    color: var(--TextColor);
+    background: var(--BackTone1);
   }
   .input-wrapper label {
     margin-left: 0.3rem;
@@ -48,6 +51,7 @@
 
     margin-left: 0.3rem;
 
+    color: var(--TextColor);
     height: 30%;
     visibility: visible;
   }
@@ -58,10 +62,9 @@
     margin-left: 0.3rem;
   }
   #disabled {
-    background-color: lightgray;
+    background-color: var(--HighlightTone1);
   }
   #disabled:hover {
-    background-color: lightgray;
     cursor: not-allowed;
   }
 </style>

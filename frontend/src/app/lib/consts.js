@@ -1,19 +1,27 @@
 export const mainHeight = 85;
 import { events, stream } from 'fetch-event-stream';
 let api = 'http://localhost:7070';
-import { cacheData, user, page } from './store.js';
+import { cacheData, user, page, popupStore } from './store.js';
 import { get, writable } from 'svelte/store';
 
 let styles = {
   main: {
     BackTone0: '#000720',
-
     HighlightTone0: '#001240',
     BackTone1: '#0C1C3F',
     HighlightTone1: '#3A3E50',
-    BackTone2: '#1F2B46',
     BackTone3: '#273F6C',
+
+    BackTone2: '#1F2B46',
     HighlightTone2: '#384F7D',
+    HighlightTone2Compliment1: '#38755e',
+    HighlightTone2Compliment1Highlight:
+      '#387C9e',
+    HighlightTone2Compliment2: '#4b3875',
+    HighlightTone2Compliment2Highlight:
+      '#4b1652',
+
+    HighlightTone3: '#994f7d',
     SpacerTone: '#051D4A',
     BorderToneDark: '#000000',
     TextColor: '#FFFFFF',
@@ -94,14 +102,14 @@ export async function callAPI(endPoint, params = null, showPopup, test = false) 
   }
 
   if (fetchResult.ok) {
-    showPopup(true, 'Api Call successful');
+    get(popupStore)(true, 'Api Call successful');
     if (test) {
       return await fetchResult.text();
     }
     return await fetchResult.json();
   } else {
     let body = await fetchResult.text();
-    showPopup(false, `Api Call not successful ${code}->${body}`);
+    get(popupStore)(false, `Api Call not successful ${code}->${body}`);
     return null;
   }
 }
@@ -160,4 +168,32 @@ export async function newEventStreamsFetch(endPoint, options, callback, abort) {
     callback(data);
   }
 }
+
+export async function setToken(token) {
+  let newCache = {};
+  newCache.set = true;
+  newCache.token = token;
+  cacheData.set(newCache);
+  document.cookie = `auth=${token}; Path=/;`;
+  console.log('SET!!!!!!!!!!' + document.cookie);
+
+  let userInfo = await callAPIGet('userinfo', null, token);
+  if (userInfo == null) {
+    return;
+  }
+
+  newCache.userInfo = userInfo.body;
+  console.log(newCache);
+  cacheData.set(newCache);
+  user.set({ set: true, userInfo: userInfo.body });
+}
+
 //waits for cache to come online
+export async function login(loginRequest) {
+  let result = await callAPIPost('login', loginRequest);
+  if (result == null) {
+    return;
+  }
+  let token = result.body.token;
+  setToken(token);
+}

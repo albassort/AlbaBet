@@ -89,6 +89,8 @@ proc convertRow*[T](row: Row) : Option[T] {.gcsafe.}  =
     doAssert(i == row.len)
     return some(generic[])
   except:
+    echo row
+  
     echo getCurrentException()[]
     return none(T)
 

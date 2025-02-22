@@ -1,5 +1,5 @@
 <script>
-  import { fade, fly } from 'svelte/transition';
+  import { fade, fly, scale } from 'svelte/transition';
   import { scroll } from '../../lib/store';
   import { cubicOut, elasticOut } from 'svelte/easing';
 
@@ -15,7 +15,11 @@
 </script>
 
 {#if showModal}
-  <div in:fly out:fade={{ delay: 50, duration: 150, easing: cubicOut }} id="content">
+  <div
+    in:scale={{ duration: 200 }}
+    out:fade={{ delay: 50, duration: 150, easing: cubicOut }}
+    id="content"
+  >
     <slot></slot>
   </div>
   <button

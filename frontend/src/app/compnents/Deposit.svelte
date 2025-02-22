@@ -119,7 +119,7 @@
     <div id="lower">
       <InputNumber bind:value={amount} min={200} max={4000000} placeholder="Gem Amount" />
 
-      <div id="qr">
+      <div in:scale id="qr">
         {#if svg !== undefined}
           {@html svg}
         {/if}
@@ -185,6 +185,9 @@
     margin-right: 5px;
     font-size: 15px;
   }
+  #copy {
+    width: fit-content;
+  }
   #coin-total {
   }
   #top {
@@ -246,9 +249,6 @@
     margin-right: auto;
     width: 50%;
   }
-  :global(copyable) {
-    width: 50%;
-  }
   :global(path) {
     transition: fill, 800ms;
   }
@@ -276,5 +276,13 @@
   }
   .total-box.prebet {
     margin-left: 0px;
+  }
+  :global(#qr svg) {
+    stroke-dasharray: 600;
+    stroke-dashoffset: 600;
+  }
+  :global(#qr svg) {
+    animation: draw 1000ms ease-in;
+    animation-fill-mode: forwards;
   }
 </style>

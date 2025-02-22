@@ -56,7 +56,10 @@
       }
     });
 
-    lifetimebets = $user.userInfo.bets.map((x) => x.gemsbet).reduce((a, b) => a + b);
+    if ($user.userInfo.bets.length > 0) {
+      lifetimebets = $user.userInfo.bets.map((x) => x.gemsbet).reduce((a, b) => a + b);
+    }
+
     donut = bb.generate({
       data: {
         columns: [
@@ -243,13 +246,14 @@
     {:else if shown == show.WITHDRAWAL}
       <WithdrawalTable />
     {:else if shown == show.BETS}
-      <TableContainer rowLength={6}>
+      <TableContainer rowLength={7}>
         <thead>
           <tr>
             <th>Title</th>
             <th>Choice</th>
             <th>Gems Bet</th>
             <th>Outcome</th>
+            <th>Bet Title</th>
             <th>Time</th>
             <th>Gems Change</th>
           </tr>
@@ -263,6 +267,7 @@
               <td>{b.gemsbet}</td>
               <td>{getMatchOutcome(b.rowid)}</td>
               <td>{matchIdToMatch(b.matchid).title}</td>
+              <td>{formatTime(b.timecreated)}</td>
               <td>
                 {#if getMatchOutcome(b.rowid) != 'WON'}
                   -{b.gemsbet}

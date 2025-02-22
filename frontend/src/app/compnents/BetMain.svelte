@@ -2,7 +2,6 @@
   import { FileCopyAltSolid, CheckOutline } from 'flowbite-svelte-icons';
   import NumberFlow from '@number-flow/svelte';
   import Slide from 'flowbite-svelte/Slide.svelte';
-  import QrCode from 'svelte-qrcode';
   import Typewriter, { concurrent } from 'svelte-typewriter';
   import ModalTest from './constituent/ModalTest.svelte';
   import InputNumber from './constituent/InputNumber.svelte';
@@ -10,7 +9,14 @@
 
   import { fade, fly, scale, slide } from 'svelte/transition';
   import { sleep, getApiPath, newEventStreamsFetch, callAPIPost } from '@app/lib/consts';
-  import { betMeta, cacheData, popupStore, user } from '@app/lib/store';
+  import {
+    loginSignupStore,
+    betMeta,
+    cacheData,
+    popupStore,
+    user,
+    betLocalStore,
+  } from '@app/lib/store';
   import { onDestroy, onMount } from 'svelte';
   import CheckBox from './constituent/CheckBox.svelte';
   let dataLeft = '23498ewroihjdfoilgjdriloghsefq';
@@ -188,6 +194,7 @@
   let id = null;
   onMount(() => {
     const params = new URLSearchParams(window.location.search);
+    console.log(params);
     let matchId = params.get('matchid');
     id = matchId;
 
@@ -195,68 +202,73 @@
     if (matchId == '') {
       throw 'EEE';
     }
-    unsubscribe = cacheData.subscribe((x) => {
-      if (x === undefined) {
-        return;
-      }
-      void newEventStreamsFetch(
-        `/events?matchid=${matchId}`,
-        {
-          method: 'GET',
-          headers: { Authorization: 'HEHE LOOOLLS' },
-          signal: abort.signal,
-        },
-        (obj) => {
-          // console.log(obj);
-          switch (obj.pushType) {
-            case 'IndividualBet': {
-              if (obj.bet.choiceIndex == 1) {
-                betData.left.q.push(obj);
-              } else {
-                console.log('SEND');
-                betData.right.q.push(obj);
-              }
-              break;
-            }
-            case 'LocalState': {
-              betData.left.gems = obj.localBet.gems[0];
-              betData.right.gems = obj.localBet.gems[1];
-              betData.left.latestBet = obj.localBet.latestBets[0];
-              betData.right.latestBet = obj.localBet.latestBets[1];
+    void newEventStreamsFetch(
+      `/events?matchid=${matchId}`,
+      {
+        method: 'GET',
+        headers: { Authorization: 'HEHE LOOOLLS' },
+        signal: abort.signal,
+      },
+      (obj) => {
+        console.log(obj);
+        // console.log(obj);
+        switch (obj.pushType) {
+          case 'IndividualBet': {
+            let store = $betLocalStore;
+            store[id].gems[obj.bet.choiceIndex - 1] += obj.bet.gemsBet;
+            betLocalStore.set(store);
 
-              betData.left.topBet = obj.localBet.largestBets[0];
-              betData.right.topBet = obj.localBet.largestBets[1];
-
-              betData.left.totalBetters = obj.localBet.uniqueBetters[0];
-              betData.right.totalBetters = obj.localBet.uniqueBetters[1];
-              console.log(obj);
-              betData.meta.commissionPercentage = obj.localBet.commissionPercentage;
+            if (obj.bet.choiceIndex == 1) {
+              betData.left.q.push(obj);
+            } else {
+              console.log('SEND');
+              betData.right.q.push(obj);
             }
+            break;
           }
-          // console.log(obj.old);
-        },
-      );
+          case 'LocalState': {
+            betData.left.gems = obj.localBet.gems[0];
+            betData.right.gems = obj.localBet.gems[1];
+            betData.left.latestBet = obj.localBet.latestBets[0];
+            betData.right.latestBet = obj.localBet.latestBets[1];
 
-      // console.log(timeRemaining);
-      unsubscribe();
-    });
-    unsubscribeUser = user.subscribe((x) => {
-      if (x.set == false) {
-        return;
-      }
+            let store = $betLocalStore;
 
-      console.log($user);
-      let betRowId = $betMeta[id].rowId;
-      console.log(betRowId);
-      let currentBets = $user.userInfo.bets.filter((x) => x.matchid == betRowId);
-      if (currentBets.length != 0) {
-        betData.meta.choice = currentBets[0].choiceindex - 1;
-        let totalbet = currentBets.map((x) => x.gemsbet).reduce((acc, x) => acc + x);
+            store[id] = obj.localBet;
+            betLocalStore.set(store);
 
-        betData.meta.currentBet = totalbet;
-      }
-      console.log(currentBets);
-    });
+            betData.left.topBet = obj.localBet.largestBets[0];
+            betData.right.topBet = obj.localBet.largestBets[1];
+
+            betData.left.totalBetters = obj.localBet.uniqueBetters[0];
+            betData.right.totalBetters = obj.localBet.uniqueBetters[1];
+            console.log(obj);
+            betData.meta.commissionPercentage = obj.localBet.commissionPercentage;
+          }
+        }
+        // console.log(obj.old);
+      },
+    );
+
+    // console.log(timeRemaining);
+    unsubscribe();
+  });
+  unsubscribeUser = user.subscribe((x) => {
+    if (x.set == false) {
+      return;
+    }
+
+    console.log($user);
+    let betRowId = $betMeta[id].rowId;
+    console.log(betRowId);
+    let currentBets = $user.userInfo.bets.filter((x) => x.matchid == betRowId);
+    if (currentBets.length != 0) {
+      betData.meta.choice = currentBets[0].choiceindex - 1;
+      let totalbet = currentBets.map((x) => x.gemsbet).reduce((acc, x) => acc + x);
+
+      betData.meta.currentBet = totalbet;
+    }
+    console.log(currentBets);
   });
 
   async function doTHing(q, showText, sideStr) {
@@ -453,7 +465,7 @@
           <p3 id="coin-total">{getAfterCommission(betValue)}</p3>
         </div>
         <div style="margin-top: 30px;">
-          <InputNumber bind:value={betValue} min="1" placeholder="Gems To Bet" />
+          <InputNumber bind:value={betValue} min="10" max="10000000000" placeholder="Gems To Bet" />
         </div>
         {#if betMode != 'none'}
           <div class="middle-data preview {betMode}">
@@ -566,7 +578,7 @@
         {/if}
         {#if betData.right.showChange}
           <p6
-            id="left-bump"
+            id="right-bump"
             in:fly={{ delay: 20, x: 0, y: -50, duration: delay, opacity: 0.2 }}
             out:fly>+{betData.right.change}</p6
           >
@@ -643,10 +655,15 @@
       {:else}
         <button
           on:click={() => {
-            previewData = betData;
-            checkLeft = true;
-            change(true, 'left');
-            showModal = true;
+            console.log($user);
+            if (!$user.set) {
+              $loginSignupStore();
+            } else {
+              previewData = betData;
+              checkLeft = true;
+              change(true, 'left');
+              showModal = true;
+            }
           }}
           class="bet-button left {betData.meta.bettingClosed ? 'closed' : ''}">Bet On Left</button
         >
@@ -1097,6 +1114,14 @@
     font-size: 2vw;
   }
   #left-bump {
+    width: fit-content;
+    margin-left: auto;
+    background-image: linear-gradient(to right, blue, red);
+    color: transparent;
+    background-clip: text;
+  }
+
+  #right-bump {
     background-image: linear-gradient(to right, red, blue);
     color: transparent;
     background-clip: text;
