@@ -197,3 +197,10 @@ export async function login(loginRequest) {
   let token = result.body.token;
   setToken(token);
 }
+
+export function formatImageUrl(url) {
+
+  url = url.replace(/"/g, "")
+  console.log(url)
+  return api + "/cdn?type=url&val=" + url
+}

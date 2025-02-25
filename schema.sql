@@ -2,14 +2,13 @@ drop schema private cascade;
 drop schema meta cascade;
 drop schema bets cascade;
 drop schema profiling cascade;
-
+drop schema scraping cascade;
 CREATE SCHEMA private;
-
 CREATE SCHEMA meta;
-
 CREATE SCHEMA bets;
-
 create schema profiling;
+
+create schema scraping;
 
 CREATE EXTENSION "uuid-ossp";
 
@@ -69,7 +68,7 @@ create table meta.Images (
   Sha1Sum varchar(40),
   Image text not null,
   ImageId UUID not null default uuid_generate_v1mc(),
-  ImageFormat varchar(12) not null,
+  ImageFormat varchar(64) not null,
   VanityUrl varchar(64) unique
 );
 
@@ -83,7 +82,7 @@ create table meta.PromoCodes(
 create table bets.Match (
     RowId SERIAL PRIMARY KEY,
     MatchId UUID not null default uuid_generate_v1mc(),
-    Title varchar(64) not null,
+    Title text not null,
     Description text not null,
     TimeCreated TIMESTAMP not null default UTC(),
     TimeToOpen TIMESTAMP default UTC(),
@@ -91,11 +90,12 @@ create table bets.Match (
     Options varchar(64)[] not null,
     -- Base 64 images
     OptionsImages text[] not null,
-    NumberOfOptions Integer not null,
+r   NumberOfOptions Integer not null,
     TimeToClose timestamp not null,
     CommissionPercent decimal not null,
     -- TODO: Add custom html content?
     IsActive bool default true not null,
+    MetaData json default '{}' not null,
     CONSTRAINT CheckLength Check (
         array_length(Options, 1) = NumberOfOptions
     ),
@@ -126,6 +126,8 @@ create table bets.Pots(
             ChoiceIndex >= 1
     )
 );
+
+
 
 create table bets.MatchResult(
     RowId SERIAL PRIMARY KEY,
@@ -550,6 +552,18 @@ CREATE TRIGGER PreventMultiSideBettingTrigger
 BEFORE INSERT ON bets.Pots
 FOR EACH ROW EXECUTE FUNCTION PreventMultiSideBetting();
 
+create table scraping.HltvScraping(
+    RowId SERIAL PRIMARY KEY,
+    Time timestamp not null default UTC(),
+    Result json default '{}' not null
+);
+
+create table scraping.HltvMatches( 
+    RowId SERIAL PRIMARY KEY,
+    Time timestamp not null default UTC(),
+    MatchId int references bets.Match (RowId) not null unique,
+    HltvMatchId int not null
+);
 -- select ChoiceId from bets.Match where MatchId = ? and UserId = ? LIMIT 1;
 --create table bets.PotRegistry(
 --    RowId SERIAL PRIMARY KEY,
@@ -560,3 +574,13 @@ FOR EACH ROW EXECUTE FUNCTION PreventMultiSideBetting();
 --SELECT AllocateBet(RowId, 1, PRIVATE.RAND(2), PRIVATE.Rand(Floor(gems / 100)))
 --FROM   PRIVATE.userdata
 --WHERE  gems != 0;
+
+
+
+WITH matches_to_delete AS (
+    SELECT MatchId FROM scraping.HltvMatches
+)
+DELETE FROM scraping.HltvMatches
+WHERE match_id IN (SELECT MatchId FROM matches_to_delete);
+DELETE FROM bets.match
+WHERE rowid IN (SELECT MatchId FROM matches_to_delete);

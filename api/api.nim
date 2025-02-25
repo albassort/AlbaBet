@@ -35,6 +35,8 @@ import ../discord/discordapi
 import ../lib/btccode
 import std/monotimes
 import checksums/sha1
+import ../puppeteer/puppeteerWrapper
+import ../puppeteer/parsers
 randomize()
 type
   ApiData = object
@@ -225,6 +227,7 @@ proc displayOrAnon(name : string, anon : bool) : string =
       "ANONYMOUS"
     else:
       name
+
 proc getBearer(a : Request) : Option[string] =
   if "Authorization" notin a.headers:
     return none[string]()
@@ -1342,19 +1345,12 @@ proc getImage(a : Request, b : ApiData) =
 
 
   var headers = respondPreflight(a) 
-  let compression = getCompresionMethod(a)
-  if compression != None:
-    headers["Content-Encoding"] = $compression
   
-  echo compression 
-  headers["Content-Type"] = "image/" & "jpeg" 
   let imageDecoded = decode(image[1])
-  #TODO --- Mutate?
-  let compressed = compressData(compression, imageDecoded)
-  headers["Content-Length"]= $compressed.len  
+  headers["Content-Length"]= $imageDecoded.len
   headers["ETag"] = image[0] 
-
-  a.respond(200, compressed, headers) 
+  headers["content-type"] = image[3]
+  a.respond(200, imageDecoded, headers) 
 
 
 proc meow() =
@@ -1383,31 +1379,34 @@ proc meow() =
     packet.matchesKeys = some %*{
       "MATCHID" : "831a798a-e16d-11ef-8fe6-4715cbb4d6d6"
     }
-    echo obj
     keepAliveChannel.send(packet)
     packet.path = "userevents"
     keepAliveChannel.send(packet)
     sleep 1000
 
 proc scheduledTasks() {.thread, gcsafe.} =
-  let db = db_sqlite.open("db_backup.db", "", "", "")
+  let backupDb = db_sqlite.open("db_backup.db", "", "", "")
   const backupSchema = sql(staticRead("db_backup.sql"))
-  db.exec(backupSchema)
+  backupDb.exec(backupSchema)
+  let socket = newSocket(AF_UNIX,SOCK_SEQPACKET, IPPROTO_IP)
+  connectUnix(socket, "../puppeteer/puppeteer.sock")
+  let goToHltv = PuppeteerRequest(call: GoToPage, url : "https://hltv.org/matches/" )
+  discard requestPuppeteer(socket, goToHltv)
+
   let b = init()
   let tasks = newScheduler()
+
   #Deposit Rqeuests
   tasks.every(cron(x/1, x, x, x, x)) do ():
     let usersToUpdate = judgeAllDeposits(b.cryptoClients.btc, b.db)
 
   #Do database dump
-  #TODO: Implement auto-dumping code to remove after say, there are 20 iterations
-  #Could be here, or in a trigger
-
   #Is triggered after the deposits are judged, after single withdrawals are calculated, etc
   tasks.every(cron({11,31,51}, x, x, x, x)) do ():
     let dbDump = getDatabaseDump("password")
-    db.exec(sql"insert into DatabaseBackup(Backup) values (?)", dbDump.encode());
-    db.exec(sql"VACUUM;")
+    backupDb.exec(sql"insert into DatabaseBackup(Backup) values (?)", dbDump.encode());
+    backupDb.exec(sql"VACUUM;")
+
   #Single Withdrawal Request
   tasks.every(cron(x/5, x, x, x, x)) do ():
     let usersToUpdate = validateAllSingleWithdrawal(b.cryptoClients, b.db)
@@ -1415,7 +1414,99 @@ proc scheduledTasks() {.thread, gcsafe.} =
   #group Withdrawal Request
   tasks.every(cron(0, x/2, x, x, x)) do ():
     let users = validateGroupWithdrawalBTC(b.cryptoClients.btc, b.db)
-  {.gcsafe.}:
+  #Webscraping
+
+  tasks.every(cron({31}, x/2, x, x, x)) do ():
+    let dumpRequest = PuppeteerRequest(call: DumpPage, includeNetwork : true)
+    let reload = PuppeteerRequest(call: Reload)
+    discard requestPuppeteer(socket, reload).get()
+    let dump = requestPuppeteer(socket, dumpRequest).get().to(PageDump)
+    let hltvData = parseHltv(dump.html)
+    echo hltvData
+    var urls : HashSet[string]
+    let images = teamToImage(dump, hltvData, urls)
+ 
+    for playerName, imageData in images.pairs:
+      let sum = secureHash(imageData.data)
+      b.db.exec(insertImage, sum, imageData.data, imageData.format, "players-csgo-small/" & playerName  )
+      echo playerName
+    #we need to also scrape the big images. We will only do this if we do not have them in the database
+    let bigUrlsRetrieved = b.db.getAllRows(sql"select VanityUrl from meta.images").map(x=> x[0]).toHashSet()
+
+    proc formatName(a : string) : string = 
+      "players-csgo-big/" & a
+
+    echo bigUrlsRetrieved 
+    var urlsToScrape : HashSet[string]
+    let matchesAlreadyScraped = b.db.getAllRows(sql"""select HltvMatchId from scraping.HltvMatches""").map(x=> parseInt x[0]) 
+
+    b.db.exec(sql"BEGIN")
+    for match in hltvData:
+      let players = @[match.playerLeft, match.playerRight]
+      for player in players:
+        if player.isNone():
+          continue
+        let playerGot = player.get()
+
+        if playerGot.playerImg.contains("placeholder"):
+          continue
+
+        if formatName(playerGot.playerName) notin bigUrlsRetrieved:
+          echo formatName(playerGot.playerName)
+          urlsToScrape.incl(match.url)
+
+    # Only if the match isn't scraped already and both players are already valid
+    #
+      if match.matchId in matchesAlreadyScraped:
+        continue 
+      if players.any(x=> x.isNone()):
+        continue
+
+      let leftName = match.playerLeft.get().playerName
+      let rightName = match.playerRight.get().playerName
+      let matchName = match.matchEventName 
+      let title =  &"{leftName} V.S {rightName} at {matchName}"
+
+      let meta = %* {"Game" : "CS2", "Event" : matchName }
+      
+      let matchId = createNewMatch(b.db, title, "View match at " & match.url,
+                                  @[leftName, rightName], @[formatName(leftName), 
+                                  formatName(rightName)], float 5.0, 
+                                  int match.timeStart.utc.toUnix(), meta)     
+                                  
+      b.db.exec(sql"insert into scraping.hltvMatches(MatchId, HltvMatchId) VALUES(?, ?)", matchId.get(), match.matchId)
+    b.db.exec(sql"COMMIT")
+
+    
+    if urlsToScrape.len == 0:
+      return
+    
+    b.db.exec(sql"BEGIN")
+    for url in urlsToScrape:
+      sleep 10 
+      let goto = PuppeteerRequest(call: GoToPage, url : url, waitForNetwork : true) 
+
+      discard requestPuppeteer(socket, goto)
+      let pageDump = requestPuppeteer(socket, dumpRequest).get().to(PageDump)
+      let images = getHltvBigImage(pageDump.html) 
+      echo "=="
+      echo url
+      for (name, imageUrl) in images:
+        echo (name, imageUrl)
+        if imageUrl in pageDump.responses:
+
+          let response = pageDump.responses[imageUrl]
+          let format = response.headers["content-type"]
+          let data = pageDump.responses[imageUrl].body 
+          let sum = secureHash(data)
+          b.db.exec(insertImage, sum, data, format, formatName(name) )
+      echo "=="
+
+    b.db.exec(sql"COMMIT")
+    discard requestPuppeteer(socket, goToHltv).get()
+
+
+  {.gcsafe}:
     tasks.start()
 
 let db = makeNewDbConn()

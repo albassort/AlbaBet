@@ -1,5 +1,5 @@
 <script>
-  import { getApiPath } from '@app/lib/consts';
+  import { getApiPath, formatImageUrl } from '@app/lib/consts';
   import { onMount } from 'svelte';
   export let id;
   import { betMeta, betLocalStore } from '@app/lib/store';
@@ -33,7 +33,7 @@
       </div>
       <div id="amounts">
         <div class="left amount">
-          <img alt="left img" src={getApiPath() + $betMeta[id].optionsImages[0]} />
+          <img alt="left img" src={formatImageUrl($betMeta[id].optionsImages[0])} />
           <p6 class="left gems">
             {leftAmount}
           </p6>
@@ -43,7 +43,8 @@
           <p6 class="right gems">
             {rightAmount}
           </p6>
-          <img alt="right img" src={getApiPath() + $betMeta[id].optionsImages[1]} />
+
+          <img alt="right img" src={formatImageUrl($betMeta[id].optionsImages[1])} />
         </div>
       </div>
     </div>
@@ -54,7 +55,7 @@
   #container {
     overflow: scroll;
     padding: 05px;
-
+    display: flex;
     width: 100%;
     height: 100%;
   }
@@ -93,6 +94,7 @@
     display: flex;
     width: 49%;
     gap: 1%;
+    margin-top: auto;
   }
   .amount.right {
     justify-content: right;

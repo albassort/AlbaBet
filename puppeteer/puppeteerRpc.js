@@ -1,5 +1,6 @@
-
+const jsesc = require('jsesc');
 var AsyncLock = require('async-lock');
+const { PuppeteerBlocker } = require('@ghostery/adblocker-puppeteer');
 var lock = new AsyncLock();
 
 const puppeteer = require('puppeteer-extra');
@@ -22,6 +23,7 @@ puppeteer.use(StealthPlugin());
 let browser;
 let pages = {}
 let pageResponses = {}
+
 async function init() {
   browser = await puppeteer.launch(
     {
@@ -29,6 +31,7 @@ async function init() {
       userDataDir: './puppeteer'
     }
   );
+
 }
 
 async function newPage(ip) {
@@ -36,12 +39,16 @@ async function newPage(ip) {
     await pages[ip].close()
   }
   pages[ip] = await browser.newPage();
+
+  PuppeteerBlocker.fromPrebuiltAdsAndTracking(fetch).then((blocker) => {
+    blocker.enableBlockingInPage(pages[ip]);
+  });
   pageResponses[ip] = {}
   pages[ip].on('response', async (response) => {
     try {
       let obj = {
         headers: response.headers(),
-        body: await response.text(),
+        body: (await response.buffer()).toString("base64"),
         url: response.url()
       }
 
@@ -73,8 +80,8 @@ async function getPageData(id, exportResponses) {
   const html = await pages[id].content();
   console.log(exportResponses)
   if (exportResponses) {
-   console.log(pageResponses) 
-      console.log(pageResponses[id])
+    console.log(pageResponses)
+    console.log(pageResponses[id])
     return {
       "responses": pageResponses[id],
       "html": html
@@ -92,7 +99,6 @@ async function parseReqeust(json, id) {
   let response = {}
   let func = json.func;
   let params = json.params
-
   await pages[id].bringToFront()
   switch (func) {
     case "goToPage":
@@ -101,15 +107,30 @@ async function parseReqeust(json, id) {
           status: -1
         }
       }
-      
-      await gotoPage(params.url, id)
+
+      await gotoPage(params.url, id, params.waitForNetwork)
+      response = {
+        status: 0
+      }
       break;
     case "dumpPage":
       console.log("DUMPING")
       let data = await getPageData(id, params.includeNetwork)
+      data["status"] = 0
       response = data
+      break;
     case "reload":
       await pages[id].reload()
+      response = { status: 0 }
+      break;
+    case "ping":
+      response = { status: 0 }
+      break;
+    case "getUrl":
+      response = {
+        status: 0,
+        url: pages[id].getUrl()
+      }
       break;
   }
   return response
@@ -131,7 +152,7 @@ function splitBuffer(buffer, maxLength) {
   let totalSent = 0
   let length = buffer.length
   while (true) {
-    let totalTransfer = maxLength -9 
+    let totalTransfer = maxLength - 9
     let toTransfer = 0
     if (totalSent + totalTransfer > length) {
       toTransfer = length - totalSent
@@ -141,13 +162,18 @@ function splitBuffer(buffer, maxLength) {
     }
     let numbers = Buffer.alloc(9)
 
+    if (!("id" in response)) {
+      response["id"] = 0
+    }
+
     numbers.writeUInt8(
       toTransfer == totalTransfer
         ? 0 : 1, 0);
+
     numbers.writeBigInt64BE(BigInt(toTransfer), 1)
 
 
-    let newBuffer = buffer.slice(totalSent, totalSent+ toTransfer)
+    let newBuffer = buffer.slice(totalSent, totalSent + toTransfer)
 
     result.push(Buffer.concat([numbers, newBuffer]))
 
@@ -164,49 +190,54 @@ server.on('connection', async (socket, bindPath) => {
 
   idCounter += 1
   let id = structuredClone(idCounter)
-  socket.on('end', async () =>{
-    
-    await pages[id].close()
+  socket.on('end', async () => {
+    try {
+      await pages[id].close()
+    }
+    catch {
+
+    }
   })
   socket.on('data', async (buff) => {
-    lock.acquire('key', async () =>{
-  if (!(id in pages)) {
-      console.log("NOT FOUND")
-      await newPage(id)
-    }
-    response = {}
-    console.log(id)
-    try {
-      let stringified = buff.toString('utf8')
-      let request = JSON.parse(stringified)
-      response = await parseReqeust(request, id)
-    }
-    catch (e) {
-      console.log(e)
+    lock.acquire('key', async () => {
+      if (!(id in pages)) {
+        console.log("NOT FOUND")
+        await newPage(id)
+      }
+      response = {}
+      console.log(id)
+      try {
+        let stringified = buff.toString('utf8')
+        let request = JSON.parse(stringified)
+        response = await parseReqeust(request, id)
+      }
+      catch (e) {
+        console.log(e)
+        response = { status: -1 }
+      }
+      //TODO: Maybe manage this so it doesn't break as readily
+      console.log('response section')
+      let stringified = JSON.stringify(response)
 
-    }
-    console.log('response section')
-    let stringified = JSON.stringify(response)
+      let length = stringified.length
+      let resultBuffer = Buffer.alloc(8)
 
-    let length = stringified.length
-    let resultBuffer = Buffer.alloc(8)
-    resultBuffer.writeBigInt64BE(BigInt(length))
-    let jsonBuffer = Buffer.from(stringified)
+      resultBuffer.writeBigInt64BE(BigInt(length))
+      let jsonBuffer = Buffer.from(stringified)
 
-    let buffers = splitBuffer(jsonBuffer, 1000)
+      let buffers = splitBuffer(jsonBuffer, 1000)
+      let i;
+      for (i = 0; i != buffers.length; i++) {
+        try {
+          await socket.write(buffers[i])
+        }
+        catch {
+          break
+        }
+      }
 
-    buffers.forEach(x => {
-      /*
-      console.log(x.length)
-      console.log(x.toString('utf8', 0, 100))
-
-      console.log(x.toString('utf8', x.length-100, x.jength))*/
-      socket.write(x)
     })
- 
-
-    })
-   });
+  });
 });
 
 

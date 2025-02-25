@@ -66,7 +66,15 @@ proc assignFromString[T](a : string, b : var T) {.gcsafe.}  =
     let indices = a[1 .. ^2].split(",")
     b = newSeq[typeof(indices[0])](indices.len)
     for x in 0 .. indices.high:
-      assignFromString(indices[x], b[x])
+      #TODO: MAKE THIS MORE SAFE! 
+      when typeof(indices[0]) is string:
+        if indices[x].contains(" "):
+          let new = indices[x][1 .. ^2]
+          assignFromString(new, b[x])
+        else:
+          assignFromString(indices[x], b[x])
+      else:
+        assignFromString(indices[x], b[x])
   when b is Option:
     if a.high == -1:
       b = none[b.T]()

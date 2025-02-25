@@ -75,6 +75,7 @@
       document.documentElement.style.setProperty(`--${x[0]}`, x[1]);
     });
     await callAPIGet('getmatches', popup).then((metadata) => {
+      console.log('setting');
       betMeta.set(metadata.body);
     });
   });

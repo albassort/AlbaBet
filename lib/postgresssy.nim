@@ -227,6 +227,13 @@ const withdrawlEventGroup = sql"""insert into
 
 const addCrytpoWithdrawlTarget = sql"""insert into private.WithdrawalTargets(UserRowId, Type, CryptoAddress, Name) Values(?,?,?,?) returning rowid """
 
+const insertImage* = sql"""
+INSERT INTO meta.Images(Sha1Sum, Image, ImageFormat, VanityUrl) VALUES (?, ?, ?, NULLIF(?, '')) on Conflict(VanityUrl) do Update 
+set Image = excluded.Image, 
+Sha1Sum = excluded.Sha1Sum, 
+ImageFormat = excluded.ImageFormat
+"""
+
 const getUserGemsPrepared = sql"select Gems from private.UserData where RowId = ?"
 
 const insertOutgoingTransaction = sql"""
@@ -246,14 +253,11 @@ const depositEvent = sql"""INSERT INTO private.UserDepositEvent
   Values(?, UTC(), ?, ?, ?, ?, ?, ?, NULLIF(?, -1)) RETURNING RowId
   """
 
-const insertMatch = sql"""
+const insertMatch* = sql"""
     insert into bets.Match(
 
-    Title, Description, Options, OptionsImages, NumberOfOptions,CommissionPercent, TimeToClose)
-    Values (?,?,?,?,? ,?,  TO_TIMESTAMP(?)
-
-
-    ) returning rowid"""
+    Title, Description, Options, OptionsImages, NumberOfOptions,CommissionPercent, TimeToClose, MetaData)
+    VALUES (?, ?, ?, ?, ?, ?, TO_TIMESTAMP(?) AT TIME ZONE 'UTC', ?)  returning rowid"""
 
 const allocateBetPrepared = sql"select AllocateBet(?,?,?,?,?)"
 
@@ -340,16 +344,26 @@ proc insertUserDepositEvent*(db : DbConn, userRowId : int, newAddress, coinType 
   ok parseInt db.getRow(depositEvent, userRowId, newAddress, coinType, currentPrice, depositAmount*currentPrice, depositAmount, resultGems, preBetId)[0]
 
 
-proc `$`[T](a : seq[T]) : string =
+proc dollarPostgres*[T](a : seq[T]) : string = 
   result = "{"
   result.add(a.join(", "))
   result.add("}")
+
+proc `$`[T](a : seq[T]) : string =
+  dollarPostgres(a)
+
 proc dollarSqlite*[T](a : seq[T]) : string =
   result = "("
   result.add(a.join(","))
   result.add(")")
-proc createNewMatch*(db : DbConn, title, description : string, choices : seq[string], images : seq[string], commission : float, timeToClose : int ) : Option[int] =
-  return some parseInt db.getRow(insertMatch, title, description, $choices, $images, choices.len, commission,  timeToClose)[0]
+
+proc createNewMatch*(db : DbConn, title, description : string, choices : seq[string], images : seq[string], commission : float, timeToClose : int | int64, metaData = newJNull() ) : Option[int] =
+  var json : string
+  if metaData.kind == JNull:
+    json = "{}"
+  else:
+    json = metaData.toJson()
+  return some parseInt db.getRow(insertMatch, title, description, dollarPostgres choices, dollarPostgres images, choices.len, commission,  timeToClose, metaData)[0]
 
 proc generateRandomBets*(db : DbConn, MatchId,  choiceIndexLength : uint) =
   db.exec(generateRandomBetsPrepared, MatchId, choiceIndexLength)
@@ -518,9 +532,11 @@ proc insertProfile*(db : DbConn, blockName : string, timeStart : DateTime = now(
   #db.exec(insertGeneralProfile)
 
 when isMainModule:
+  discard
+#[]
   let db = makeNewDbConn()
-
   let now = int now().utc().toTime().toUnix()
   let matchId = createNewMatch(db, "!#$", "test", @["a","b"], @["!", "!"], 3.0, now+200000).get()
   echo matchId
   echo db.getRow(sql"select MatchId from bets.Match where rowid = ? ", matchId)
+  ]#

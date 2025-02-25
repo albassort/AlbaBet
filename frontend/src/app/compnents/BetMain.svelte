@@ -8,7 +8,13 @@
   import Deposit from './Deposit.svelte';
 
   import { fade, fly, scale, slide } from 'svelte/transition';
-  import { sleep, getApiPath, newEventStreamsFetch, callAPIPost } from '@app/lib/consts';
+  import {
+    sleep,
+    formatImageUrl,
+    getApiPath,
+    newEventStreamsFetch,
+    callAPIPost,
+  } from '@app/lib/consts';
   import {
     loginSignupStore,
     betMeta,
@@ -62,7 +68,10 @@
     managePins('right');
   }, 1000);
   let timer = setInterval(() => {
-    if ($betMeta != null && id != null) {
+    if ($betMeta && id != null) {
+      if (!(id in $betMeta)) {
+        clearInterval(timer);
+      }
       timeRemaining = timeUntil($betMeta[id].timeEnded);
       // console.log(timeRemaining);
       if (0 >= timeRemaining) {
@@ -539,19 +548,24 @@
 </ModalTest>
 
 <div id="test-container">
+  <div id="title">
+    {#if id != null && $betMeta != null && id in $betMeta}
+      <h3>{$betMeta[id].title}</h3>
+    {/if}
+  </div>
   <div id="container">
     <div id="upper">
       <div class="image-holder left">
         <div style="text-align: left;" class="name-holder">
           <p5 id="name">
             {#if $betMeta != null}
-              B4nny
+              {$betMeta[id].options[0]}
             {/if}
           </p5>
         </div>
         <div class="img">
-          {#if id != null && $betMeta != null}
-            <img alt="mario" src={'data:image/jpeg;base64,' + $betMeta[id].optionsImages[0]} />
+          {#if id != null && $betMeta != null && id in $betMeta}
+            <img alt="mario" src={formatImageUrl($betMeta[id].optionsImages[0])} />
           {/if}
         </div>
       </div>
@@ -588,14 +602,14 @@
       <div class="image-holder right">
         <div class="name-holder right">
           <p5 style="" id="name">
-            {#if id != null && $betMeta != null}
+            {#if id != null && $betMeta != null && id in $betMeta}
               {$betMeta[id].options[1]}
             {/if}
           </p5>
         </div>
         <div class="img right">
-          {#if id != null && $betMeta != null}
-            <img src={'data:image/jpeg;base64,' + $betMeta[id].optionsImages[0]} alt="mario" />
+          {#if id != null && $betMeta != null && id in $betMeta}
+            <img alt="mario" src={formatImageUrl($betMeta[id].optionsImages[1])} />
           {/if}
         </div>
       </div>
@@ -1203,5 +1217,15 @@
     stroke-dasharray: 300;
     stroke-dashoffset: 300;
     animation: draw 3s ease forwards;
+  }
+  #title {
+    width: 100%;
+    display: flex;
+    text-align: center;
+    justify-content: center;
+    font-size: 2.2vh;
+  }
+  #title * {
+    margin: 0px;
   }
 </style>

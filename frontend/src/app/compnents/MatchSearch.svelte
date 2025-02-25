@@ -168,7 +168,7 @@
     <InputText placeholder="title" />
 
     <div id="content">
-      <div>
+      <div style="width: 90%">
         <h3>Featured Bets</h3>
         <div class="mid-break" />
         <div id="pinned" class={'l' + temporaryTesting.length}>
@@ -198,6 +198,7 @@
     background: var(--BackTone0);
     color: var(--TextColor);
     overflow-y: scroll;
+    padding-right: auto;
   }
   .search-option {
     height: fit-content;
@@ -206,13 +207,13 @@
   }
   #content {
     display: flex;
-
+    width: 100%;
     margin: 2vw;
   }
   #container {
-    width: 100%;
+    width: 99vw;
     display: flex;
-    justify-content: center;
+    justify-content: space-between;
   }
   .checkbox {
     box-sizing: border-box;
