@@ -62,10 +62,10 @@ async function newPage(ip) {
 }
 async function gotoPage(url, id, waitForNetwork = false) {
   pageResponses[id] = {}
-  console.log(url)
-  console.log(pages)
+  ////console.log(url)
+  ////console.log(pages)
 
-  await pages[id].goto(url)
+  await pages[id].goto(url, {})
   if (waitForNetwork) {
     await pages[id].waitForFunction(
       'window.performance.timing.loadEventEnd - window.performance.timing.navigationStart >= 100'
@@ -74,14 +74,14 @@ async function gotoPage(url, id, waitForNetwork = false) {
 }
 
 async function getPageData(id, exportResponses) {
-  console.log("id" + id)
+  ////console.log("id" + id)
 
-  console.log("pages" + pages)
+  ////console.log("pages" + pages)
   const html = await pages[id].content();
-  console.log(exportResponses)
+  ////console.log(exportResponses)
   if (exportResponses) {
-    console.log(pageResponses)
-    console.log(pageResponses[id])
+    ////console.log(pageResponses)
+    ////console.log(pageResponses[id])
     return {
       "responses": pageResponses[id],
       "html": html
@@ -100,6 +100,8 @@ async function parseReqeust(json, id) {
   let func = json.func;
   let params = json.params
   await pages[id].bringToFront()
+  let page = pages[id]
+
   switch (func) {
     case "goToPage":
       if (!("url" in params)) {
@@ -114,7 +116,7 @@ async function parseReqeust(json, id) {
       }
       break;
     case "dumpPage":
-      console.log("DUMPING")
+      ////console.log("DUMPING")
       let data = await getPageData(id, params.includeNetwork)
       data["status"] = 0
       response = data
@@ -130,6 +132,19 @@ async function parseReqeust(json, id) {
       response = {
         status: 0,
         url: pages[id].getUrl()
+      }
+      break;
+    case "click":
+      let selector = params["selector"]
+      if (!selector) {
+        return {
+          status: -1
+        }
+      }
+      let button = await page.$(selector)
+      await button.click()
+      response = {
+        status: 0
       }
       break;
   }
@@ -201,11 +216,11 @@ server.on('connection', async (socket, bindPath) => {
   socket.on('data', async (buff) => {
     lock.acquire('key', async () => {
       if (!(id in pages)) {
-        console.log("NOT FOUND")
+        //console.log("NOT FOUND")
         await newPage(id)
       }
       response = {}
-      console.log(id)
+      //console.log(id)
       try {
         let stringified = buff.toString('utf8')
         let request = JSON.parse(stringified)
@@ -216,7 +231,7 @@ server.on('connection', async (socket, bindPath) => {
         response = { status: -1 }
       }
       //TODO: Maybe manage this so it doesn't break as readily
-      console.log('response section')
+      //console.log('response section')
       let stringified = JSON.stringify(response)
 
       let length = stringified.length
@@ -228,16 +243,20 @@ server.on('connection', async (socket, bindPath) => {
       let buffers = splitBuffer(jsonBuffer, 1000)
       let i;
       for (i = 0; i != buffers.length; i++) {
-        try {
-          await socket.write(buffers[i])
-        }
-        catch {
+        console.log(socket.destroyed)
+        if (socket.destroyed) {
           break
         }
+
+        await Promise.resolve().then(() => socket.write(buffers[i])).catch(x => { console.log("pipe broken") })
       }
 
     })
   });
+
+  socket.on('error', () => {
+    socket.destroy()
+  })
 });
 
 

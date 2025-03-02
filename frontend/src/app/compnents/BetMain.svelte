@@ -14,6 +14,7 @@
     getApiPath,
     newEventStreamsFetch,
     callAPIPost,
+    useTooltip,
   } from '@app/lib/consts';
   import {
     loginSignupStore,
@@ -25,17 +26,10 @@
   } from '@app/lib/store';
   import { onDestroy, onMount } from 'svelte';
   import CheckBox from './constituent/CheckBox.svelte';
-  let dataLeft = '23498ewroihjdfoilgjdriloghsefq';
-  let timeRemaining = 947379;
-  let hourDiv = 60 * 60 * 1000;
-  let test = '';
-  let msTimer;
-  export let popup;
-  function pad(num, size) {
-    num = num.toString();
-    while (num.length < size) num = '0' + num;
-    return num;
-  }
+
+  import createFuzzySearch from '@nozbe/microfuzz';
+  import Timer from './constituent/Timer.svelte';
+
   let nowUnix = 0;
   function managePins(sidestr) {
     let side = betData[sidestr];
@@ -67,30 +61,10 @@
     managePins('left');
     managePins('right');
   }, 1000);
-  let timer = setInterval(() => {
-    if ($betMeta && id != null) {
-      if (!(id in $betMeta)) {
-        clearInterval(timer);
-      }
-      timeRemaining = timeUntil($betMeta[id].timeEnded);
-      // console.log(timeRemaining);
-      if (0 >= timeRemaining) {
-        test = 'BETTING CLOSED';
-        clearInterval(timer);
-        return;
-      }
-      let hours = Math.floor(timeRemaining / hourDiv);
-      let minutesSeconds = timeRemaining - hours * hourDiv;
-      let minutes = Math.floor(minutesSeconds / (60 * 1000));
-      let secondsWithMili = (minutesSeconds - minutes * (60 * 1000)) / 1000;
-      let seconds = Math.floor(secondsWithMili);
-      let mili = Math.floor((secondsWithMili % 1) * 1000);
-      let miliString = String(mili);
-      test = `${pad(hours, 2)}:${pad(minutes, 2)}:${pad(seconds, 2)}.${pad(miliString, 3)}`;
-    }
-  }, 50);
+
   function choiceToSide() {
-    //todo optimize, this gets called a lot
+    //TODO: optimize, this gets called a lot
+
     // console.log(betData.meta);
     if (betData.meta.choice == 1) {
       return 'right';
@@ -230,7 +204,6 @@
             if (obj.bet.choiceIndex == 1) {
               betData.left.q.push(obj);
             } else {
-              console.log('SEND');
               betData.right.q.push(obj);
             }
             break;
@@ -251,7 +224,6 @@
 
             betData.left.totalBetters = obj.localBet.uniqueBetters[0];
             betData.right.totalBetters = obj.localBet.uniqueBetters[1];
-            console.log(obj);
             betData.meta.commissionPercentage = obj.localBet.commissionPercentage;
           }
         }
@@ -374,48 +346,7 @@
   $: calculateBetMeta(betData.left.gems, betData.right.gems, betData);
   $: mutatePreviewData(getAfterCommission(betValue), betData, betMode, previewData);
   $: hideDepositModal(showModal);
-  let showTooltip = false;
-  let tooltipx = 0;
-  let tooltipy = 0;
-  let toolTipText = '';
   let depositModal = false;
-  function tooltip(element, str) {
-    let mouseLeft = false;
-    let attempt = 0;
-    element.addEventListener('mouseover', async (event) => {
-      mouseLeft = false;
-      showTooltip = false;
-      attempt += 1;
-      let currentAttempt = structuredClone(attempt);
-      await sleep(700);
-
-      if (showTooltip || mouseLeft) {
-        // console.log('mouseleft', mouseLeft);
-        showTooltip = false;
-        return;
-      }
-      if (currentAttempt != attempt) {
-        return;
-      }
-      toolTipText = str;
-      showTooltip = true;
-    });
-
-    element.addEventListener('mouseleave', async () => {
-      showTooltip = false;
-    });
-
-    element.addEventListener('mouseout', async () => {
-      showTooltip = false;
-      mouseLeft = true;
-    });
-
-    element.addEventListener('mousemove', async (event) => {
-      // console.log(event);
-      tooltipy = event.clientY - 50;
-      tooltipx = event.clientX - 20;
-    });
-  }
 
   onMount(async () => {
     while (0) {
@@ -430,21 +361,10 @@
     abort.abort();
   });
 
-  function timeUntil(t2) {
-    let t1 = new Date();
-    return t2 * 1000 - t1.getTime();
-  }
-
   let showBetWindow = true;
   let showCheck = false;
 </script>
 
-<div
-  id="tooltip"
-  style="opacity : {showTooltip ? '0.85' : '0'}; top : {tooltipy}px; left : {tooltipx}px  "
->
-  <p5>{toolTipText}</p5>
-</div>
 <ModalTest bind:showModal>
   <div class="modal-container">
     {#if showCheck}
@@ -558,7 +478,7 @@
       <div class="image-holder left">
         <div style="text-align: left;" class="name-holder">
           <p5 id="name">
-            {#if $betMeta != null}
+            {#if $betMeta != null && id != null}
               {$betMeta[id].options[0]}
             {/if}
           </p5>
@@ -569,7 +489,7 @@
           {/if}
         </div>
       </div>
-      <div use:tooltip={'The amount on the position for Name2'} class="bet left">
+      <div use:useTooltip={'The amount on the position for Name2'} class="bet left">
         {#if betData.left.victor}
           <p6 class="winner left">WINNER!</p6>
         {/if}
@@ -617,15 +537,15 @@
     <div id="middle">
       <div class="middle-data left">
         <div class=" flex flex-col">
-          <p4 use:tooltip={'Users betting for Name1'}>{betData.left.totalBetters}</p4>
+          <p4 use:useTooltip={'Users betting for Name1'}>{betData.left.totalBetters}</p4>
           <p3>Num. Of Betters</p3>
         </div>
         <div class="flex flex-col">
-          <p4 use:tooltip={'Return ratio'}>1:{betData.left.returnRate}</p4>
+          <p4 use:useTooltip={'Return ratio'}>1:{betData.left.returnRate}</p4>
           <p3>Return Ratio</p3>
         </div>
         <div class="flex flex-col">
-          <p4 use:tooltip={'Largest bet on Name1'}>
+          <p4 use:useTooltip={'Largest bet on Name1'}>
             {#if betData.left.topBet != null}
               {betData.left.topBet.gemsBet}
             {:else}
@@ -684,8 +604,8 @@
       {/if}
       <div id="timer">
         <p6>
-          {#if $betMeta != null}
-            {test}
+          {#if id && $betMeta}
+            <Timer endTime={$betMeta[id].timeEnded} />
           {/if}
         </p6>
       </div>
@@ -714,7 +634,7 @@
           {#key betData.left.topBet.name}
             <div
               class="wrapper"
-              use:tooltip={'Largest bet on name1'}
+              use:useTooltip={'Largest bet on name1'}
               in:slide={{ x: -70, opacity: 0, delay: 600 }}
               id="top-comment"
             >
@@ -733,7 +653,7 @@
           {#key betData.left.pinnedBet.name}
             <div
               class="wrapper"
-              use:tooltip={'A big bet!'}
+              use:useTooltip={'A big bet!'}
               in:fly={{ x: -30, opacity: 0, delay: 300 }}
               id="pinned-bet"
             >
@@ -755,7 +675,7 @@
           {#key betData.left.latestBet.name}
             <div
               class="wrapper"
-              use:tooltip={'most recent bet'}
+              use:useTooltip={'most recent bet'}
               in:fly={{ x: -30, opacity: 0, delay: 0 }}
               id="top-comment"
             >
@@ -788,7 +708,7 @@
         {#if betData.right.topBet != null}
           {#key commentMeta.right.topBet}
             <div
-              use:tooltip={'Largest bet on name1'}
+              use:useTooltip={'Largest bet on name1'}
               in:fly={{ x: 70, opacity: 0, delay: 600 }}
               id="top-comment"
               class="wrapper"
@@ -805,7 +725,7 @@
         {#if betData.right.pinnedBet != null}
           {#key betData.right.pinnedBet.name}
             <div
-              use:tooltip={'A big bet!'}
+              use:useTooltip={'A big bet!'}
               in:fly={{ x: 30, opacity: 0, delay: 300 }}
               id="pinned-bet"
               class="wrapper"
@@ -823,7 +743,7 @@
         {#if betData.right.latestBet != null}
           {#key betData.right.latestBet.name}
             <div
-              use:tooltip={'most recent bet'}
+              use:useTooltip={'most recent bet'}
               in:fly={{ x: 30, opacity: 0, delay: 300 }}
               id="top-comment"
               class="wrapper"
@@ -1190,16 +1110,7 @@
     margin-top: 20px;
     width: 100%;
   }
-  #tooltip {
-    position: absolute;
-    padding: 0.5vw;
-    display: flexbox;
-    text-align: center;
-    background: black;
-    color: white;
-    opacity: 0;
-    z-index: 999;
-  }
+
   .checkbox {
     display: flex;
     width: 60vh;

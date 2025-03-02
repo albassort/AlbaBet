@@ -73,13 +73,15 @@
     "tailwindcss": " ^3.4.1",
     "tslib": "^2.6.2",
     "typescript": " ^5.3.3",
-    "vite": "^4.4.9",
+    "vite": "^5.4.14",
+    "vite-plugin-static-copy": "^2.2.0",
     "vite-tsconfig-paths": " ^4.2.3",
     "vitest": "^0.34.4"
   },
   "dependencies": {
     "@felte/validator-zod": "^1.0.17",
     "@melt-ui/svelte": "^0.86.2",
+    "@nozbe/microfuzz": "^1.0.0",
     "@number-flow/svelte": "^0.3.3",
     "@oneidentity/zstd-js": "^1.0.3",
     "@qrcode/svg": "^1.0.0-beta.2",

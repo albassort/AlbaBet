@@ -1,4 +1,5 @@
 <script lang="js">
+  import SubmitForum from './compnents/constituent/SubmitForum.svelte';
   import { events, stream } from 'fetch-event-stream';
   import { BarsOutline, UserSolid, ArrowLeftOutline } from 'flowbite-svelte-icons';
   import Router from './compnents/Router.svelte';
@@ -10,6 +11,7 @@
     page,
     betMeta,
     popupStore,
+    tooltip,
   } from './lib/store';
   import A from './compnents/constituent/A.svelte';
   import {
@@ -110,7 +112,8 @@
     '/UserInfo': UserProfile,
     '/SignUp': SignUp,
     '/LoginOrSignup': LoginOrSignup,
-    '/Testing': MatchSearch,
+    '/MatchSearch': MatchSearch,
+    '/Testing': SubmitForum,
   };
   window.addEventListener('popstate', (e) => {
     page.set(window.location.pathname);
@@ -230,6 +233,13 @@
     </div>
   </div>
 </main>
+
+<div
+  id="tooltip"
+  style="opacity : {$tooltip.show ? '0.85' : '0'}; top : {$tooltip.y}px; left : {$tooltip.x}px  "
+>
+  <p5>{$tooltip.label}</p5>
+</div>
 
 <style>
   :global(.hide-overflow) {
@@ -454,5 +464,15 @@
   }
   a {
     font-size: 20px;
+  }
+  #tooltip {
+    position: absolute;
+    padding: 0.5vw;
+    display: flexbox;
+    text-align: center;
+    background: black;
+    color: white;
+    opacity: 0;
+    z-index: 999;
   }
 </style>

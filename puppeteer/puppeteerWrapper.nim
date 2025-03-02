@@ -21,6 +21,7 @@ type
     Reload = "reload",
     Ping = "ping",
     GetUrl = "getURl"
+    click = "click"
   PuppeteerError* = enum
     TimedOut, Dead
   PuppeteerRequest* = object
@@ -32,6 +33,8 @@ type
         includeNetwork* : bool
       of Reload, Ping, GetUrl:
         unused* : bool
+      of click:
+        selector* : string
   PuppeteerResponse* = object
     body* : string
     headers* : Table[string, string] 
@@ -81,6 +84,7 @@ proc requestPuppeteer*(a : Socket, request : PuppeteerRequest) : Result[JsonNode
     return err Dead
 
   echo "2"
+  echo $request
   a.send($request)
   let t1 = getMonoTime()
   result = 
@@ -125,16 +129,11 @@ proc teamToImage*(dump : PageDump, hltvData : seq[HltvMatch], urls: var HashSet[
 when isMainModule:
   let socket = newSocket(AF_UNIX,SOCK_SEQPACKET, IPPROTO_IP)
   connectUnix(socket, "./puppeteer.sock")
-  let pageRequest = PuppeteerRequest(call: GoToPage, url : "https://www.hltv.org/matches/2379359/pain-vs-mouz-pgl-cluj-napoca-2025")
+  let url = "https://google.com"
+  let pageRequest = PuppeteerRequest(call: GoToPage, url :  url)
   let dumpRequest = PuppeteerRequest(call: DumpPage, includeNetwork : true)
 
-  discard requestPuppeteer(socket, pageRequest).get()
+  echo requestPuppeteer(socket, pageRequest).get()
   let dump = requestPuppeteer(socket, dumpRequest).get().to(PageDump)
-  let url ="https://img-cdn.hltv.org/teamlogo/x7znFH8_QjLXOQRyR2y7Xp.png?ixlib=java-2.1.0&w=100&s=9d82f86f4573bab52b77611afcddb595"
-  var i = 0 
-  for key,val in dump.responses.pairs:
-    let contenttype = val.headers.getOrDefault("content-type")
-    if contenttype.contains("image"):
-        let format = contenttype.split("/")[1]
-        writeFile($i & "." & format, decode(val.body))
-        i+=1
+  
+  echo getHltvWinners(dump.html)

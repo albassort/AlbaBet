@@ -8,6 +8,12 @@ export const spa = writable(true);
 export const popupStore = writable();
 export const loginSignupStore = writable();
 export const betLocalStore = writable(null);
+export const tooltip = writable({
+  show: false,
+  x: 0,
+  y: 0,
+  label: ""
+})
 
 import { callAPIGet, callAPIPost, setToken } from './consts';
 function tryParse(obj) {
@@ -27,16 +33,22 @@ let localCache = localStorage.getItem('localCache');
 let metaCache = localStorage.getItem('metaCache');
 
 let userData = tryParse(userCache)
+userData["set"] = true
 let local = tryParse(localCache)
 let meta = tryParse(metaCache)
 
-console.log("!!!!!!!!!!!!!!!!!!!!!!!!!!!!")
-if (userData && userData.set == true) {
+console.log(userData)
+if (userData) {
+  console.log("OH GOD")
   console.log(userData)
-  user.set({ set: true, userInfo: userData })
+  user.set({ set: true, userInfo: userData.userInfo })
+  cacheData.set(userData)
   void callAPIGet('userinfo', null, userData.token).then((userInfo) => {
+    console.log(userInfo)
     if (userInfo) {
+      let cached = { token: userData.token }
       cached.userInfo = userInfo.body;
+      cached.set = true
       cacheData.set(cached);
       user.set({ set: true, userInfo: userInfo.body });
 

@@ -37,6 +37,7 @@ import std/monotimes
 import checksums/sha1
 import ../puppeteer/puppeteerWrapper
 import ../puppeteer/parsers
+import ../lib/pupppeteerScraping
 randomize()
 type
   ApiData = object
@@ -176,7 +177,9 @@ type
     cryptoAddress  : Option[string]
     name : string
     IsActive : bool
-
+  IdVerificationSubmission = object
+    imageFront : string
+    imageBack : string
   BetUpdateTypes = enum
    FullDump = 0, IndividualBet = 1, LocalState = 2
   Bet = object
@@ -188,6 +191,8 @@ type
     pinnedLength : int = 60
     timeBet : uint
     newBetter : bool
+    isInfluencer : bool
+    influencerLinks : JsonNode
   BetUpdate = object
     matchId : string
     bet : Bet
@@ -202,7 +207,13 @@ type
     betDecided : bool
     winner : int = -1
     commissionPercentage : float
+  Inquiry = object
+    subject : string
+    category : string
+    body : string
+
   #the one that actually goes out
+
   BetPush = object
     case pushType : BetUpdateTypes
       of FullDump:
@@ -445,7 +456,7 @@ proc init() : ApiData =
   result.db = makeNewDbConn()
   result.cryptoClients.btc = initBTCClient("http://127.0.0.1:18443/", "user", "7wFULRLmjxXSH1kqUSB2NLR3MrsYCc8l0GWP_6nccug")
 
-proc onUncaughtException(a : Request, b : ApiData, e : ref Exception ) =
+proc onUncaughtException(a : Request, b : ApiData, e : ref Exception ) {.gcsafe, nimcall.} =
   let path = processPath(a.path.path)
   let discordMessage = &"""
     Urgent Error at {path} from {a.address}:
@@ -508,12 +519,12 @@ proc checkBarrer(a : Request, b : ApiData, close = true) : Option[User] =
       echo jwtToken
       echo e[]
       if close:
-        a.respond(400, "Failed to parse JWT.")
+        a.respond(400, "Failed to parse JWT.", respondPreflight(a))
       return none[User]()
 
   if not verify(parsedJwt, getJWSKey(), HS256):
     if close:
-      a.respond(400, "Invalid signature on JWT. Malitious Intent?")
+      a.respond(400, "Invalid signature on JWT. Malitious Intent?", respondPreflight(a))
     return none[User]()
 
   let row = b.db.getRow(sql"select UserRowId from private.TokenIssued where token = ? and UTC() between TimeIssued and TimeExpires and IsRevoked = false", jwtToken)
@@ -526,7 +537,7 @@ proc checkBarrer(a : Request, b : ApiData, close = true) : Option[User] =
   if user.isNone():
     if row[0] == "":
       if close:
-        a.respond(400, "User Not Found/Inactive. Your Bearer should be revoked, but it is not. Make a Ticket.")
+        a.respond(400, "User Not Found/Inactive. Your Bearer should be revoked, but it is not. Make a Ticket.", respondPreflight(a))
       return none[User]()
 
   return user
@@ -670,7 +681,7 @@ proc register(a : Request, b : ApiData) =
       (parseJson a.body).to(RegisterRequest)
     except CatchableError as e:
       echo e[]
-      a.respond(400, "Missing/Incorrect paramaters!")
+      a.respond(400, "Missing/Incorrect paramaters!", respondPreflight(a))
       return
 
   var signUpResult = signUp(b.db, body.username, body.displayname, body.password, body.email)
@@ -969,7 +980,9 @@ proc makeBet(a : Request, b : ApiData) =
           pinnedBet : false,
           name : betName,
           timeBet : uint nowUtc(),
-          newBetter : count == 1
+          newBetter : count == 1,
+          isInfluencer : verifiedUser.isInfluencer,
+          influencerLinks: verifiedUser.influencerLinks
         )
 
   var packet = KeepAlivePacket(packetType: Query)
@@ -1195,6 +1208,69 @@ proc taken(a : Request, b : ApiData) =
 
   respondJson(a,b, true, result)
 
+proc takeInquiry(a : Request, b : ApiData) {.gcsafe.}=
+  let inquiry =
+    try: 
+      (parseJson a.body).to(Inquiry)
+    except CatchableError as e:
+      a.respond(400, "Missing/Incorrect paramaters!")
+      return
+
+  let user = checkBarrer(a,b, false)
+  let userId = 
+    if user.isNone():
+      -1
+    else:
+      user.get().userRowId
+
+  let inquiryId = b.db.getRow(insertInquiryRoot, userId,  inquiry.category, inquiry.subject, inquiry.body)  
+  #sendMessageToDiscord(discordMessage, uint64 Inquires)
+  a.respond(200, "")
+
+proc getSearchMeta(a : Request, b : ApiData) {.gcsafe.}=
+  var players : HashSet[string]
+  var game : HashSet[string]
+  var events : HashSet[string]
+  for match in fastRowsTyped[Match](b.db, sql"select * from bets.match"):
+    let gotMatch = match.get()
+    for player in gotMatch.options:
+      players.incl(player)
+
+    let json = gotMatch.metaData
+    try:
+      game.incl(json["Game"].getStr())
+      events.incl(json["Event"].getStr())
+    except:
+      continue
+  let result = %* {
+      "players": toSeq players,
+      "games": toSeq game,
+      "events" :toSeq  events
+    }
+  a.respond(200, toJson result, respondPreflight(a))
+
+proc submitIdVeriification(a : Request, b : ApiData) =
+  var user : User
+  var body : IdVerificationSubmission 
+  ApiJsonRequest[IdVerificationSubmission](a,b,body, user)
+
+  if user.idVerified:
+    a.respond(400, "", respondPreflight(a))
+    return
+
+  let duplicareCheck = b.db.getRow(sql"select rowid from private.IdVerificationPictures where IsPending = true and userRowId = ?", user.userRowId)
+  if duplicareCheck[0] != "": 
+    a.respond(418, "", respondPreflight(a))
+    return
+  
+  b.db.exec(sql"""
+      insert into private.IdVerificationPictures(userRowid, FirstPhoto, SecondPhoto) 
+      Values(?,?,?)
+  """, user.userRowid, body.imageFront, body.imageBack)
+  
+  a.respond(200, "", respondPreflight(a))
+
+
 proc manageKeepAliveConnections()  {.gcsafe, thread.} =
   const connectionSchema = staticRead("connections.sql")
   let connections = db_sqlite.open(":memory:", "", "", "")
@@ -1352,7 +1428,6 @@ proc getImage(a : Request, b : ApiData) =
   headers["content-type"] = image[3]
   a.respond(200, imageDecoded, headers) 
 
-
 proc meow() =
   while true:
     let weight = rand(1 .. 100)
@@ -1388,12 +1463,16 @@ proc scheduledTasks() {.thread, gcsafe.} =
   let backupDb = db_sqlite.open("db_backup.db", "", "", "")
   const backupSchema = sql(staticRead("db_backup.sql"))
   backupDb.exec(backupSchema)
-  let socket = newSocket(AF_UNIX,SOCK_SEQPACKET, IPPROTO_IP)
+
+  var socket = newSocket(AF_UNIX,SOCK_SEQPACKET, IPPROTO_IP)
   connectUnix(socket, "../puppeteer/puppeteer.sock")
-  let goToHltv = PuppeteerRequest(call: GoToPage, url : "https://hltv.org/matches/" )
-  discard requestPuppeteer(socket, goToHltv)
 
   let b = init()
+  try:
+    scrapeHltv(b.db, socket)
+  except Exception as e: 
+    echo e[]
+    discard 
   let tasks = newScheduler()
 
   #Deposit Rqeuests
@@ -1417,95 +1496,13 @@ proc scheduledTasks() {.thread, gcsafe.} =
   #Webscraping
 
   tasks.every(cron({31}, x/2, x, x, x)) do ():
-    let dumpRequest = PuppeteerRequest(call: DumpPage, includeNetwork : true)
-    let reload = PuppeteerRequest(call: Reload)
-    discard requestPuppeteer(socket, reload).get()
-    let dump = requestPuppeteer(socket, dumpRequest).get().to(PageDump)
-    let hltvData = parseHltv(dump.html)
-    echo hltvData
-    var urls : HashSet[string]
-    let images = teamToImage(dump, hltvData, urls)
- 
-    for playerName, imageData in images.pairs:
-      let sum = secureHash(imageData.data)
-      b.db.exec(insertImage, sum, imageData.data, imageData.format, "players-csgo-small/" & playerName  )
-      echo playerName
-    #we need to also scrape the big images. We will only do this if we do not have them in the database
-    let bigUrlsRetrieved = b.db.getAllRows(sql"select VanityUrl from meta.images").map(x=> x[0]).toHashSet()
-
-    proc formatName(a : string) : string = 
-      "players-csgo-big/" & a
-
-    echo bigUrlsRetrieved 
-    var urlsToScrape : HashSet[string]
-    let matchesAlreadyScraped = b.db.getAllRows(sql"""select HltvMatchId from scraping.HltvMatches""").map(x=> parseInt x[0]) 
-
-    b.db.exec(sql"BEGIN")
-    for match in hltvData:
-      let players = @[match.playerLeft, match.playerRight]
-      for player in players:
-        if player.isNone():
-          continue
-        let playerGot = player.get()
-
-        if playerGot.playerImg.contains("placeholder"):
-          continue
-
-        if formatName(playerGot.playerName) notin bigUrlsRetrieved:
-          echo formatName(playerGot.playerName)
-          urlsToScrape.incl(match.url)
-
-    # Only if the match isn't scraped already and both players are already valid
-    #
-      if match.matchId in matchesAlreadyScraped:
-        continue 
-      if players.any(x=> x.isNone()):
-        continue
-
-      let leftName = match.playerLeft.get().playerName
-      let rightName = match.playerRight.get().playerName
-      let matchName = match.matchEventName 
-      let title =  &"{leftName} V.S {rightName} at {matchName}"
-
-      let meta = %* {"Game" : "CS2", "Event" : matchName }
-      
-      let matchId = createNewMatch(b.db, title, "View match at " & match.url,
-                                  @[leftName, rightName], @[formatName(leftName), 
-                                  formatName(rightName)], float 5.0, 
-                                  int match.timeStart.utc.toUnix(), meta)     
-                                  
-      b.db.exec(sql"insert into scraping.hltvMatches(MatchId, HltvMatchId) VALUES(?, ?)", matchId.get(), match.matchId)
-    b.db.exec(sql"COMMIT")
-
-    
-    if urlsToScrape.len == 0:
-      return
-    
-    b.db.exec(sql"BEGIN")
-    for url in urlsToScrape:
-      sleep 10 
-      let goto = PuppeteerRequest(call: GoToPage, url : url, waitForNetwork : true) 
-
-      discard requestPuppeteer(socket, goto)
-      let pageDump = requestPuppeteer(socket, dumpRequest).get().to(PageDump)
-      let images = getHltvBigImage(pageDump.html) 
-      echo "=="
-      echo url
-      for (name, imageUrl) in images:
-        echo (name, imageUrl)
-        if imageUrl in pageDump.responses:
-
-          let response = pageDump.responses[imageUrl]
-          let format = response.headers["content-type"]
-          let data = pageDump.responses[imageUrl].body 
-          let sum = secureHash(data)
-          b.db.exec(insertImage, sum, data, format, formatName(name) )
-      echo "=="
-
-    b.db.exec(sql"COMMIT")
-    discard requestPuppeteer(socket, goToHltv).get()
-
-
+    #TODO: Hook this up to the database. Its output should be recorded in the job update
+    try:
+      scrapeHltv(b.db, socket)
+    except:
+      socket.close()     
+      socket = newSocket(AF_UNIX,SOCK_SEQPACKET, IPPROTO_IP)
+      connectUnix(socket, "../puppeteer/puppeteer.sock")
   {.gcsafe}:
     tasks.start()
 
@@ -1538,6 +1535,9 @@ paths["events"] = matchUpdates
 paths["taken"] = taken
 paths["getAllMatches"] = getAllMatches
 paths["cdn"] = getImage
+paths["inquire"] = takeInquiry
+paths["matchsearchoptions"] =  getSearchMeta
+paths["idverification"] =  submitIdVeriification
 # let signingKey = newSubkey({ForSigning})
 # let transportKey = newSubkey({ForTransport, ForStorageEncryption})
 # let certUnencrypted = newCert(@[signingKey, transportKey])
@@ -1573,6 +1573,7 @@ let socket = newSocket()
 socket.setSockOpt(OptReusePort, true)
 socket.bindAddr(Port(7070))
 socket.listen()
+
 while true:
   var request = getRequest(socket)
   #Checks for invalid requests.
@@ -1600,5 +1601,7 @@ while true:
       requestShared[] = req
       message[].request = requestShared
       keepAliveChannel.send(message[])
+
+
     else:
       dispatch(req, handler)

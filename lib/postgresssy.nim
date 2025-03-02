@@ -30,7 +30,7 @@ type
     specialRoles* : seq[string]
     promoCodesOwned*: seq[string]
     promoCode*: Option[string]
-    influencer*: bool
+    isInfluencer*: bool
     influencerLinks*: JsonNode
   UserDepositEvent* = object
     rowId* : int
@@ -83,6 +83,7 @@ type
     timeEnded* : Unix
     commissionPercentage* : float
     isActive* : bool
+    metaData* : JsonNode
   MatchMetaData* = object
     percentageOfTotal : float
     returnRate : float
@@ -276,6 +277,11 @@ const insertToken = sql"""insert into private.TokenIssued(
     JsonObject
 ) VALUES (?, ?, ?, ?, ?, ?) returning rowid
 """;
+
+const insertInquiryRoot* = sql"""
+insert into Meta.Inquiry(UserRowId, Category, Subject, Body) 
+VALUES(NULLIF(?, -1), ?, ?, ?) RETURNING ROWID
+""" 
 
 proc insertNewUser*(db : DbConn, userName, displayName, passwordBlock, saltIv, email : string) : Result[User, PortableException] =
   try:

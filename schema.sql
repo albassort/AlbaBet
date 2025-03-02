@@ -90,7 +90,7 @@ create table bets.Match (
     Options varchar(64)[] not null,
     -- Base 64 images
     OptionsImages text[] not null,
-r   NumberOfOptions Integer not null,
+    NumberOfOptions Integer not null,
     TimeToClose timestamp not null,
     CommissionPercent decimal not null,
     -- TODO: Add custom html content?
@@ -395,16 +395,15 @@ create table private.IdVerificationPictures(
     RowId serial primary key,
     UserRowId Integer references private.Users (RowId) not null,
     Time timestamp default UTC(),
-    PhotoType varchar(12),
-    FirstPhoto BYTEA not null,
-    SecondPhoto BYTEA not null,
-    ThirdPhoto BYTEA,
-    IsPending bool default true,
+    -- in url base64 strings
+    FirstPhoto text not null,
+    SecondPhoto text not null,
+    IsPending bool default true
 );
 
 create table private.IdVerificationJudgements(
     RowId serial primary key,
-    UserRowId Integer references private.Users (RowId) not null,
+    VerifyId Integer references private.IdVerificationPictures (RowId) not null,
     Time timestamp default UTC(),
     IsValid bool not null
 );
@@ -564,6 +563,20 @@ create table scraping.HltvMatches(
     MatchId int references bets.Match (RowId) not null unique,
     HltvMatchId int not null
 );
+
+create table Meta.Inquiry(
+    RowId SERIAL PRIMARY KEY,
+    Time Timestamp default UTC() not null,
+    UserRowId Integer references private.Users (RowId),
+    Viewed boolean default false not null,
+    ViewTime timestamp,
+    Complete boolean default false not null,
+    CompleteTime timestamp,
+    ParentId Integer references Meta.Inquiry (RowId),
+    Category varchar(64) not null,
+    Subject varchar(64) not null,
+    Body Text not null,
+);
 -- select ChoiceId from bets.Match where MatchId = ? and UserId = ? LIMIT 1;
 --create table bets.PotRegistry(
 --    RowId SERIAL PRIMARY KEY,
@@ -574,13 +587,3 @@ create table scraping.HltvMatches(
 --SELECT AllocateBet(RowId, 1, PRIVATE.RAND(2), PRIVATE.Rand(Floor(gems / 100)))
 --FROM   PRIVATE.userdata
 --WHERE  gems != 0;
-
-
-
-WITH matches_to_delete AS (
-    SELECT MatchId FROM scraping.HltvMatches
-)
-DELETE FROM scraping.HltvMatches
-WHERE match_id IN (SELECT MatchId FROM matches_to_delete);
-DELETE FROM bets.match
-WHERE rowid IN (SELECT MatchId FROM matches_to_delete);

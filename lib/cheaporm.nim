@@ -10,6 +10,7 @@ import std/typetraits
 import ../btc/src/NimBTC
 import db_connector/db_postgres
 export options
+import json
 type Unix* = distinct uint64
 
 proc parsePostgresTime*(a : string) : DateTime =
@@ -69,8 +70,11 @@ proc assignFromString[T](a : string, b : var T) {.gcsafe.}  =
       #TODO: MAKE THIS MORE SAFE! 
       when typeof(indices[0]) is string:
         if indices[x].contains(" "):
-          let new = indices[x][1 .. ^2]
-          assignFromString(new, b[x])
+          try:
+            let new = indices[x][1 .. ^2]
+            assignFromString(new, b[x])
+          except:
+            assignFromString(indices[x], b[x])
         else:
           assignFromString(indices[x], b[x])
       else:
@@ -83,7 +87,8 @@ proc assignFromString[T](a : string, b : var T) {.gcsafe.}  =
       var dereference = newVariable[]
       assignFromString(a, dereference)
       b = some(dereference)
-
+  when b is JsonNode:
+    b = parseJson(a)
 proc convertRow*[T](row: Row) : Option[T] {.gcsafe.}  =
  # echo row
   try:

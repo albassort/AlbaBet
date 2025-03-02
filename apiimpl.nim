@@ -51,7 +51,8 @@ type
     JobUpdates = 1334109123255734313
     UrgentErrors = 1334108878799110176
     MinorErrors = 1334108934700666910
-
+    Inquires = 1344155376484089876
+    IdVerification = 01345557757058748526 
   PreBet* = object
     matchId : uint
     choiceIndex : uint

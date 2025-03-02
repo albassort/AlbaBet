@@ -2,21 +2,23 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig } from 'vite';
 import tsconfigPaths from 'vite-tsconfig-paths';
 import { configDefaults } from 'vitest/config';
+import { viteStaticCopy } from 'vite-plugin-static-copy'
 
 export default defineConfig({
   plugins: [
+    viteStaticCopy({
+      targets: [
+        {
+          src: "src/app/App.svelte",
+          dest: 'static'
+        }
+      ]
+    }),
     tsconfigPaths(),
     svelte({
       hot: !process.env.VITEST, // disabling Svelte's hot module reload when tests are running
-      exclude: ['./src/lib/wc/MyCounter.wc.svelte'], // exclude web components lib
-    }),
+    })
     // used only for compiling svelte components to web components
-    svelte({
-      include: ['./src/lib/wc/MyCounter.wc.svelte'],
-      compilerOptions: {
-        customElement: true,
-      },
-    }),
   ],
   server: {
     port: 5500,

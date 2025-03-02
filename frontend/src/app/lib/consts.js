@@ -1,12 +1,13 @@
 export const mainHeight = 85;
 import { events, stream } from 'fetch-event-stream';
 let api = 'http://localhost:7070';
-import { cacheData, user, page, popupStore } from './store.js';
+import { cacheData, user, page, popupStore, tooltip } from './store.js';
 import { get, writable } from 'svelte/store';
 
 let styles = {
   main: {
     BackTone0: '#000720',
+    BackToneSpecial: '#000b05',
     HighlightTone0: '#001240',
     BackTone1: '#0C1C3F',
     HighlightTone1: '#3A3E50',
@@ -79,7 +80,7 @@ export function logOut() {
 export async function callAPI(endPoint, params = null, showPopup, test = false) {
   let token;
   let cache = get(cacheData);
-  console.log(cache);
+  console.log(cache)
   if (cache !== undefined && cache.set == true) {
     if (params != null) {
       if ('headers' in params) {
@@ -144,7 +145,7 @@ export async function callAPIGet(endPoint, showPopup) {
 }
 
 export async function newEventStreamsFetch(endPoint, options, callback, abort) {
-  let cache = get(cacheData);
+  let cache = get(userData);
   let token;
   if (cache !== undefined) {
     token = cache.token;
@@ -204,3 +205,65 @@ export function formatImageUrl(url) {
   console.log(url)
   return api + "/cdn?type=url&val=" + url
 }
+
+
+export function useTooltip(element, str) {
+  let state = {
+    show: false,
+    x: 0,
+    y: 0,
+    label: str
+  }
+  let mouseLeft = false;
+  let attempt = 0;
+  element.addEventListener('mouseover', async (event) => {
+    console.log("enter")
+    mouseLeft = false;
+
+    state.x = 0; state.y = 0
+    state.show = false;
+    tooltip.set(state)
+    attempt += 1;
+    let currentAttempt = structuredClone(attempt);
+    await sleep(700);
+
+    if (get(tooltip).show || mouseLeft) {
+      // console.log('mouseleft', mouseLeft);
+      //
+      //
+      state.x = 0; state.y = 0
+      state.show = false;
+      tooltip.set(state)
+      return;
+    }
+    if (currentAttempt != attempt) {
+      return;
+    }
+
+    state.label = str
+    state.show = true;
+    tooltip.set(state)
+  });
+
+  element.addEventListener('mouseleave', async () => {
+    state.x = 0; state.y = 0
+    state.show = false
+    tooltip.set(state)
+  });
+
+  element.addEventListener('mouseout', async () => {
+    state.x = 0; state.y = 0
+    state.show = false
+    tooltip.set(state)
+    mouseLeft = true;
+  });
+
+  element.addEventListener('mousemove', async (event) => {
+    // console.log(event);
+    state.y = event.pageY - 50;
+    state.x = event.pageX - 20;
+    tooltip.set(state)
+  });
+}
+
+
