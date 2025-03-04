@@ -354,6 +354,7 @@ create table private.UserGemBalanceChange (
     depositRowId Integer references private.UserDepositEvent (RowId),
     WithdrawalRowId Integer references private.UserWithdrawalEvent (RowId),
     PotRowId Integer references bets.Pots (RowId),
+    ReferalPotRowId Integer references bets.Pots (RowId),
     MatchWinningRowId Integer references bets.MatchResult (RowId),
     MiscCause text,
 
@@ -466,6 +467,9 @@ BEGIN
 
         raise notice 'PROMOCODE NOT NULL: %', UserPromoCode;
         select * into Promo from meta.PromoCodes where PromoCodes.Code = UserPromoCode;
+
+        --TOOD: NULLCHHECK THIS!!!!!
+        --
         PromoGems := (Promo.CommissionPercent/100)*houseGems;
         houseGems :=  houseGems-PromoGems;
     END IF;
@@ -511,14 +515,16 @@ BEGIN
         INSERT INTO private.usergembalancechange
                         (userrowid,
                         gems,
-                        potrowid,
-                        Taxed
+                        ReferalPotRowId,
+                        Taxed,
+                        MiscCause
                         )
 
             VALUES     (Promo.UserRowid,
                         PromoGems,
                         potrowid,
-                        false
+                        false,
+                      UserPromoCode
                         )
                         returning rowId into BalanceChangeId;
 
@@ -561,7 +567,8 @@ create table scraping.HltvMatches(
     RowId SERIAL PRIMARY KEY,
     Time timestamp not null default UTC(),
     MatchId int references bets.Match (RowId) not null unique,
-    HltvMatchId int not null
+    HltvMatchId int not null,
+    CompletionNotified boolean default false  not null
 );
 
 create table Meta.Inquiry(
@@ -574,7 +581,7 @@ create table Meta.Inquiry(
     CompleteTime timestamp,
     ParentId Integer references Meta.Inquiry (RowId),
     Category varchar(64) not null,
-    Subject varchar(64) not null,
+    Subject varcha(64) not null,
     Body Text not null,
 );
 -- select ChoiceId from bets.Match where MatchId = ? and UserId = ? LIMIT 1;
@@ -587,3 +594,11 @@ create table Meta.Inquiry(
 --SELECT AllocateBet(RowId, 1, PRIVATE.RAND(2), PRIVATE.Rand(Floor(gems / 100)))
 --FROM   PRIVATE.userdata
 --WHERE  gems != 0;
+WITH choices AS (
+          SELECT code AS c
+          FROM meta.tromoCodes
+          WHERE userRowId = 1055
+      )
+      SELECT time, sum(gems) over(order by rowid)
+      FROM private.usergembalancechange where MiscCause in (select c from choices)
+

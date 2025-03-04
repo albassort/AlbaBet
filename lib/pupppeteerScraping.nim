@@ -20,6 +20,7 @@ import times
 const goToHltv = PuppeteerRequest(call: GoToPage, url : "https://hltv.org/matches/" )
 const dumpRequest = PuppeteerRequest(call: DumpPage, includeNetwork : true)
 
+
 const click = PuppeteerRequest(call: click, selector : "div.matches-sort-by-toggle:nth-child(2)")
 
 proc scrapeHltv*(db : DbConn, socket : Socket) {.gcsafe.} =
@@ -75,7 +76,7 @@ proc scrapeHltv*(db : DbConn, socket : Socket) {.gcsafe.} =
       let matchName = match.matchEventName 
       let title =  &"{leftName} V.S {rightName} at {matchName}"
 
-      let meta = %* {"Game" : "CS2", "Event" : matchName, "url" : match.url }
+      let meta = %* {"Game" : "CS2", "Event" : matchName, "Url" : match.url }
       
       let matchId = createNewMatch(db, title, "View match at " & match.url,
                                   @[leftName, rightName], @[formatName(leftName), 

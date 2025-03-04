@@ -2,18 +2,10 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig } from 'vite';
 import tsconfigPaths from 'vite-tsconfig-paths';
 import { configDefaults } from 'vitest/config';
-import { viteStaticCopy } from 'vite-plugin-static-copy'
 
 export default defineConfig({
   plugins: [
-    viteStaticCopy({
-      targets: [
-        {
-          src: "src/app/App.svelte",
-          dest: 'static'
-        }
-      ]
-    }),
+
     tsconfigPaths(),
     svelte({
       hot: !process.env.VITEST, // disabling Svelte's hot module reload when tests are running

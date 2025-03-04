@@ -6,6 +6,7 @@
   import ModalTest from './constituent/ModalTest.svelte';
   import InputNumber from './constituent/InputNumber.svelte';
   import Deposit from './Deposit.svelte';
+  import TY from './constituent/TY.svelte';
 
   import { fade, fly, scale, slide } from 'svelte/transition';
   import {
@@ -198,6 +199,7 @@
         switch (obj.pushType) {
           case 'IndividualBet': {
             let store = $betLocalStore;
+            console.log(store);
             store[id].gems[obj.bet.choiceIndex - 1] += obj.bet.gemsBet;
             betLocalStore.set(store);
 
@@ -216,6 +218,7 @@
 
             let store = $betLocalStore;
 
+            console.log(store);
             store[id] = obj.localBet;
             betLocalStore.set(store);
 
@@ -234,9 +237,12 @@
     // console.log(timeRemaining);
     unsubscribe();
   });
-  unsubscribeUser = user.subscribe((x) => {
+  unsubscribeUser = user.subscribe(async (x) => {
     if (x.set == false) {
       return;
+    }
+    while (!$betMeta) {
+      await sleep(1);
     }
 
     console.log($user);
@@ -638,11 +644,19 @@
               in:slide={{ x: -70, opacity: 0, delay: 600 }}
               id="top-comment"
             >
-              <p4>Largest bet:</p4>
+              <p4
+                >Largest bet:
+                {betData.left.topBet.gemsBet} gems
+              </p4>
 
               <div class="event-gems">
-                <p3>{betData.left.topBet.name}</p3>
-                <p3>{betData.left.topBet.gemsBet}</p3>
+                <p3 class="better-name">
+                  {betData.left.topBet.name}
+
+                  <TY bet={betData.left.topBet}></TY>
+                </p3>
+
+                <p3></p3>
               </div>
               <div class="wrapper-space" />
             </div>
@@ -657,11 +671,17 @@
               in:fly={{ x: -30, opacity: 0, delay: 300 }}
               id="pinned-bet"
             >
-              <p4>Featured bet:</p4>
+              <p4
+                >Featured bet:
+                {betData.left.pinnedBet.gemsBet}
+              </p4>
 
               <div class="event-gems">
-                <p3>{betData.left.pinnedBet.name}</p3>
-                <p3>{betData.left.pinnedBet.gemsBet}</p3>
+                <p3 class="better-name"
+                  >{betData.left.pinnedBet.name}
+
+                  <TY bet={betData.left.pinnedBet}></TY>
+                </p3>
               </div>
 
               <div
@@ -679,10 +699,16 @@
               in:fly={{ x: -30, opacity: 0, delay: 0 }}
               id="top-comment"
             >
-              <p4>Most Recent Bet:</p4>
+              <p4
+                >Most Recent Bet:
+                {betData.left.latestBet.gemsBet}
+              </p4>
               <div class="event-gems">
-                <p3>{betData.left.latestBet.name}</p3>
-                <p3>{betData.left.latestBet.gemsBet}</p3>
+                <p3 class="better-name"
+                  >{betData.left.latestBet.name}
+
+                  <TY bet={betData.left.latestBet}></TY>
+                </p3>
               </div>
               <div class="wrapper-space" />
             </div>
@@ -713,10 +739,16 @@
               id="top-comment"
               class="wrapper"
             >
-              <p4>Largest Bet:</p4>
-              <div class="event-gems">
-                <p3>{betData.right.topBet.name}</p3>
+              <p4
+                >Largest Bet:
+
                 <p3>{betData.right.topBet.gemsBet}</p3>
+              </p4>
+              <div class="event-gems">
+                <p3 class="better-name"
+                  >{betData.right.topBet.name}
+                  <TY bet={betData.right.topBet.name}></TY>
+                </p3>
               </div>
               <div class="wrapper-space" />
             </div>
@@ -730,11 +762,16 @@
               id="pinned-bet"
               class="wrapper"
             >
-              <p4>Featured bet:</p4>
+              <p4
+                >Featured bet:
+                <p3>{betData.right.pinnedBet.gemsBet}</p3>
+              </p4>
 
               <div class="event-gems">
-                <p3>{betData.right.pinnedBet.name}</p3>
-                <p3>{betData.right.pinnedBet.gemsBet}</p3>
+                <p3 class="better-name"
+                  >{betData.right.pinnedBet.name}
+                  <TY bet={betData.right.pinnedBet}></TY>
+                </p3>
               </div>
               <div style="width : {betData.right.pinnedPercentage * 100}%" class="wrapper-space" />
             </div>
@@ -748,11 +785,16 @@
               id="top-comment"
               class="wrapper"
             >
-              <p4>Most Recent Bet:</p4>
+              <p4
+                >Most Recent Bet:
+                {betData.right.latestBet.gemsBet}
+              </p4>
 
               <div class="event-gems">
-                <p3>{betData.right.latestBet.name}</p3>
-                <p3>{betData.right.latestBet.gemsBet}</p3>
+                <p3 class="better-name">
+                  {betData.right.latestBet.name}
+                  <TY bet={betData.right.latestBet}></TY>
+                </p3>
               </div>
 
               <div class="wrapper-space" />
@@ -818,6 +860,9 @@
   .name-holder.right {
     text-align: right;
   }
+  .name-holder.right #name {
+    margin-left: auto;
+  }
   .wrapper p4 {
     margin: auto;
     font-size: 2.8vh;
@@ -848,7 +893,7 @@
   }
   #events-container {
     margin: 5vh;
-    min-height: 30vh;
+    min-height: 27vh;
     border: 0.2vh solid red;
     display: flex;
     justify-content: space-between;
@@ -1138,5 +1183,12 @@
   }
   #title * {
     margin: 0px;
+  }
+  .better-name {
+    display: flex;
+    vertical-align: middle;
+    align-items: center;
+    width: 100%;
+    gap: 10px;
   }
 </style>

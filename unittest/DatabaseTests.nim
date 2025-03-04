@@ -30,7 +30,9 @@ var passwords : seq[string]
 let numOfUsers = 10
 let gems = 50000
 
-proc createHexStr(a : openArray[byte]) : string =
+proc createHexStr() : string =
+  var a: array[6, byte]
+  discard randomBytes(a)
   for x in 0 .. a.high:
     result.add toHex(a[x])
 

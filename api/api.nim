@@ -101,6 +101,12 @@ type
     groupingStratagy : string
     targetName : string
     timeCompleted : Option[DateTime]
+  InfluencerData = object
+    code : string
+    time : Unix
+    sum : float64
+    matchId : string
+    choiceIndex : int
   UserDataResponse = object
     userId : string
     displayName : string
@@ -108,7 +114,7 @@ type
     accountCreationTime* : Unix
     email : string
     idVerified : bool
-    gems: uint64
+    gems: float64
     withdrawaltargets : Table[string, WithdrawaltargetsPublic]
     withdrawalEvents : seq[UserWithdrawalEventPublic]
     depositEvents : seq[UserDepositEventPublic]
@@ -118,6 +124,8 @@ type
     betsPending : seq[int]
     gemChangeOverTime : seq[Option[GemChangeEvent]]
     winnings : Table[string, int]
+    influnecerData : seq[InfluencerData]
+    promoCodeData : Table[string, int]
   GemChangeEvent = object
     time : Unix
     isDeposit : bool
@@ -817,7 +825,7 @@ proc createWithdrawalEvent(a : Request, b : ApiData) =
 
 
 proc getUserDataImpl(verifiedUser : User, b : ApiData) : UserDataResponse =
-  let gems = parseUint b.db.getRow(sqL"select gems from private.userData where rowId = ?", verifiedUser.userRowId)[0]
+  let gems = parseFloat b.db.getRow(sqL"select gems from private.userData where rowId = ?", verifiedUser.userRowId)[0]
   let withdrawalTargets = fastRowstyped[WithdrawalTargets](b.db, sql"select * from private.WithdrawalTargets where UserRowId = ? order by TimeAdded asc", verifiedUser.userRowId).toSeq().map(x=>x.get())
   var publicWithdrawalTargets = initTable[string, WithdrawalTargetsPublic]() 
   for x in 0 .. withdrawaltargets.high: 
@@ -887,10 +895,32 @@ proc getUserDataImpl(verifiedUser : User, b : ApiData) : UserDataResponse =
     userRowId = ? """, verifiedUser.userRowId
   ).map(x=> (parseInt x[0], x[1]) ).keyval(x=> x[1], x=> x[0])
 
+  let influnecerData = fastRowsTyped[InfluencerData](b.db, sql""" 
+            WITH choices
+                AS (SELECT code AS c
+                    FROM   meta.promocodes
+                    WHERE  userrowid = ?)
+            SELECT misccause,
+                  time,
+                  Sum(gems) OVER(ORDER BY usergembalancechange.time),
+                  match.matchid,
+                  choiceindex
+            FROM   private.usergembalancechange
+                  JOIN bets.pots
+                    ON referalpotrowid = pots.rowid
+                  join bets.match 
+                    ON pots.matchid = match.rowid
+            WHERE  misccause IN (SELECT c FROM   choices); 
+          """, verifiedUser.userRowId).toSeq().map(x=>x.get())
+
+  let promoCodes = fastRowsTyped[(int, string)](b.db, sql"select count(*), PromoCode from private.Users where PromoCode in (select Code from meta.PromoCodes where userRowId = ?) group by PromoCode;", $verifiedUser.userrowid)
+  .toSeq().keyval(x=> x.get()[1], y => y.get()[0])
+
 
   print gemsWonByMatch
   let depositEvents = getDepositEvents(verifiedUser, b)
   var response = new UserDataResponse
+  response[].promoCodeData = promocodes
   response[].winnings = gemsWonByMatch
   response[].gemChangeOverTime = rollingSum
   response[].gemsWon = gemsWon
@@ -907,6 +937,7 @@ proc getUserDataImpl(verifiedUser : User, b : ApiData) : UserDataResponse =
   response[].email = verifiedUser.email
   response[].idVerified = verifiedUser.idVerified
   response[].gems = gems
+  response[].influnecerData = influnecerData
   return response[]
 
 proc getUserData(a : Request, b : ApiData) =
@@ -1270,8 +1301,7 @@ proc submitIdVeriification(a : Request, b : ApiData) =
   
   a.respond(200, "", respondPreflight(a))
 
-
-proc manageKeepAliveConnections()  {.gcsafe, thread.} =
+proc manageKeepAliveConnections() {.gcsafe, thread.} =
   const connectionSchema = staticRead("connections.sql")
   let connections = db_sqlite.open(":memory:", "", "", "")
   discard connections.tryExec(sql(connectionSchema))
@@ -1439,21 +1469,35 @@ proc meow() =
       else:
         rand(3000 .. 6000)
     let randomName = collect(for x in 0 .. 16 : char(rand(0 .. 255))).encode()[0 .. 23]
+
+    let isInfluencer = rand(0 .. 9) == 1
+    let influencerLinks = 
+      if isInfluencer:
+        newJNull()
+      else:
+        %* { 
+          "youtube" :  "https://www.youtube.com/@Vormithrax",
+          "twitch" : "https://www.twitch.tv/VargSkeleThor"
+        }
     let obj = Bet(
       gemsBet : uint bet,
       choiceIndex : rand(1 .. 2),
       pinnedBet : rand(0 .. 10) == 1,
       name : randomName,
       timeBet : uint nowUtc(),
-      newBetter : rand(0 .. 9) == 1
+      newBetter : rand(0 .. 9) == 1,
+      isInfluencer : isInfluencer,
+      influencerLinks : influencerLinks
     )
     let push = BetPush(pushType : IndividualBet, bet : obj)
     var packet = KeepAlivePacket(packetType: Query)
     packet.message = toJson push
     packet.path = "events"
+
     packet.matchesKeys = some %*{
       "MATCHID" : "831a798a-e16d-11ef-8fe6-4715cbb4d6d6"
     }
+
     keepAliveChannel.send(packet)
     packet.path = "userevents"
     keepAliveChannel.send(packet)
@@ -1491,7 +1535,7 @@ proc scheduledTasks() {.thread, gcsafe.} =
     let usersToUpdate = validateAllSingleWithdrawal(b.cryptoClients, b.db)
 
   #group Withdrawal Request
-  tasks.every(cron(0, x/2, x, x, x)) do ():
+  tasks.every(cron(0, x/30, x, x, x)) do ():
     let users = validateGroupWithdrawalBTC(b.cryptoClients.btc, b.db)
   #Webscraping
 
@@ -1503,6 +1547,42 @@ proc scheduledTasks() {.thread, gcsafe.} =
       socket.close()     
       socket = newSocket(AF_UNIX,SOCK_SEQPACKET, IPPROTO_IP)
       connectUnix(socket, "../puppeteer/puppeteer.sock")
+  tasks.every(cron(x/30, x,x,x,x)) do ():
+    let rows = b.db.getAllRows(sql"""
+        SELECT hltvmatches.rowid,
+              match.rowid,
+              match.metadata ->> 'Url'
+        FROM   scraping.hltvmatches
+              JOIN bets.match
+                ON bets.match.rowid = hltvmatches.matchid
+        WHERE  iscomplete = false
+              AND Utc() > timetoclose
+              AND completionnotified = false;  
+    """).map(x=> (x[0], x[1], x[2]))
+
+    let dumpRequest = PuppeteerRequest(call: DumpPage, includeNetwork : false)
+
+    for (hltvId, matchId, url) in rows: 
+      if url == "": continue
+      let goto = PuppeteerRequest(call: GoToPage, url : url, waitForNetwork : true) 
+      try:
+        discard requestPuppeteer(socket, goto)
+      except:
+        discard
+
+      let page = requestPuppeteer(socket, dumpRequest).get().to(PageDump)
+      let winners = getHltvWinners(page.html)
+
+      if winners.isNone(): continue
+      let message = &""" 
+      @everyone
+      CS2 Match ended in {winners.get()}'s victory. 
+      Please review the victory here and confirm:
+      {url}
+      """
+      sendMessageToDiscord(message, uint64 MatchEnd)
+      b.db.exec(sql"update scraping.hltvmatches set CompletionNotified = true where rowId = ? ", hltvId ) 
+      
   {.gcsafe}:
     tasks.start()
 

@@ -145,7 +145,13 @@ export async function callAPIGet(endPoint, showPopup) {
 }
 
 export async function newEventStreamsFetch(endPoint, options, callback, abort) {
-  let cache = get(userData);
+  let cache = get(cacheData);
+  if (!cache) {
+    while (!cache) {
+      cache = get(userData);
+      await sleep(1)
+    }
+  }
   let token;
   if (cache !== undefined) {
     token = cache.token;

@@ -44,6 +44,11 @@ async function newPage(ip) {
     blocker.enableBlockingInPage(pages[ip]);
   });
   pageResponses[ip] = {}
+  pages[ip].on('request', (request) => {
+    if (request.url().includes('cookie')) {
+      request.abort()
+    }
+  })
   pages[ip].on('response', async (response) => {
     try {
       let obj = {
@@ -217,7 +222,13 @@ server.on('connection', async (socket, bindPath) => {
     lock.acquire('key', async () => {
       if (!(id in pages)) {
         //console.log("NOT FOUND")
-        await newPage(id)
+        try {
+          await newPage(id)
+        }
+        catch (e) {
+          socket.destroy()
+          return;
+        }
       }
       response = {}
       //console.log(id)
@@ -254,7 +265,8 @@ server.on('connection', async (socket, bindPath) => {
     })
   });
 
-  socket.on('error', () => {
+  socket.on('error', async () => {
+    await pages[id].close()
     socket.destroy()
   })
 });

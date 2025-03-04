@@ -92,7 +92,7 @@
   }
   #amounts {
     display: flex;
-
+    padding-bottom: 10px;
     box-sizing: border-box;
     justify-content: space-between;
   }
@@ -106,7 +106,7 @@
 
   .left.gems {
     text-align: right;
-    border-bottom: 1px solid blue;
+    border-bottom: 2px solid blue;
   }
   .amount {
     height: fit-content;
@@ -122,7 +122,7 @@
     text-align: right;
     text-align: left;
 
-    border-bottom: 1px solid red;
+    border-bottom: 2px solid red;
   }
   .name.right {
     margin-left: auto;

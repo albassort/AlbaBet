@@ -1,6 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import { betMeta, user } from '../lib/store';
+  import InflunecerData from './constituent/InflunecerData.svelte';
   import A from './constituent/A.svelte';
   import ManageGems from './ManageGems.svelte';
   import WithdrawalTable from './WithdrawalTable.svelte';
@@ -145,6 +146,7 @@
     DEPOSIT: Symbol('DEPOSIT'),
     WITHDRAWAL: Symbol('WITHDRAWAL'),
     IDVerification: Symbol('ID'),
+    Influencer: Symbol('Influencer'),
   });
   function matchIdToMatch(matchId) {
     console.log(matchId);
@@ -168,7 +170,7 @@
     }
     return 'ERROR';
   }
-  let shown = show.OVERVIEW;
+  let shown = show.Influencer;
   // for ESM environment, need to import modules as:
   // import bb, {donut} from "billboard.js";
   onMount((x) => {});
@@ -203,6 +205,8 @@
         shown = show.OVERVIEW;
       }}>Overview</button
     >
+    <button on:click={() => (shown = show.Influencer)}>Influencer</button>
+
     <button on:click={() => (shown = show.BETS)}>Bet History</button>
     <button on:click={() => (shown = show.DEPOSIT)}>Deposit</button>
 
@@ -238,7 +242,7 @@
             </div>
             <div>
               <p2>Lifetime bets</p2>
-              <p3> {lifetimebets} </p3>
+              <p3> {lifetimebets || 0} </p3>
             </div>
             <div>
               <p2>Total withdrawals</p2>
@@ -363,6 +367,8 @@
           >
         </form>
       </div>
+    {:else if shown == show.Influencer}
+      <InflunecerData></InflunecerData>
     {/if}
   </div>
 </div>
@@ -463,6 +469,6 @@
   }
   #container {
     width: 100%;
-    overflow: scroll;
+    min-height: 100%;
   }
 </style>

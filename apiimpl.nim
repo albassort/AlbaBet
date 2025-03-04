@@ -53,6 +53,7 @@ type
     MinorErrors = 1334108934700666910
     Inquires = 1344155376484089876
     IdVerification = 01345557757058748526 
+    MatchEnd = 1345783072968282183
   PreBet* = object
     matchId : uint
     choiceIndex : uint
