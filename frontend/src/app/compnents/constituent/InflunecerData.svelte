@@ -515,21 +515,24 @@
         <th>Num Of Users</th>
         <th>Total Gems</th>
         <th>Is Active</th>
+        <th>Time Created</th>
       </tr>
     </thead>
     <tbody>
       {#if cacheData}
-        {#each Object.entries($cacheData.userInfo.promoCodeData) as keyval, i}
+        {#each $cacheData.userInfo.promoCodeData as keyval, i}
           <tr>
-            <td>{keyval[0]}</td>
-            <td>{keyval[1]}</td>
-            <td>{promoTotals[keyval[0]]}</td>
-            <td>True </td></tr
-          >
+            <td>{keyval.code}</td>
+            <td>{keyval.numOfUsers}</td>
+            <td>{promoTotals[keyval.code]}</td>
+            <td>{keyval.isActive}</td>
+            <td>{keyval.time}</td>
+          </tr>
         {/each}
       {/if}
     </tbody>
   </table>
+  <p6>Need help? Feel free to contact me on Discord! My username is albassort</p6>
 </div>
 
 <style>

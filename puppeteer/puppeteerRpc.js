@@ -152,6 +152,18 @@ async function parseReqeust(json, id) {
         status: 0
       }
       break;
+    case "type": {
+      await pages[id].type(params.typeSelector, params.text)
+      response = { status: 0 }
+      breakl
+    };
+    case "query": {
+      const bodyHandle = await page.$(params.selector);
+      const html = await page.evaluate(body => body.innerHTML, bodyHandle);
+      response = { status: 0, html: html }
+      await bodyHandle.dispose();
+      break;
+    }
   }
   return response
 }
@@ -218,6 +230,7 @@ server.on('connection', async (socket, bindPath) => {
 
     }
   })
+
   socket.on('data', async (buff) => {
     lock.acquire('key', async () => {
       if (!(id in pages)) {

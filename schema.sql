@@ -73,10 +73,12 @@ create table meta.Images (
 );
 
 create table meta.PromoCodes(
+    RowId SERIAL PRIMARY KEY,
     TimeCreated Timestamp default utc(),
     Code varchar(16) not null,
     CommissionPercent decimal not null,
-    UserRowId Integer references private.Users (RowId) not null
+    UserRowId Integer references private.Users (RowId) not null,
+    IsActive bool default true not null
 );
 
 create table bets.Match (
@@ -569,6 +571,27 @@ create table scraping.HltvMatches(
     MatchId int references bets.Match (RowId) not null unique,
     HltvMatchId int not null,
     CompletionNotified boolean default false  not null
+);
+
+create table scraping.LOLETeamLookup(
+    RowId SERIAL PRIMARY KEY,
+    Time timestamp not null default UTC(),
+    --  League players are too toxic to write full words 
+    TeamNameShort varchar(64) unique not null,
+    TeamNameLong varchar(256) unique not null,
+    --game-tournaments.com link
+    GTLink text not null
+    --TODO: maybe add team info and stuff. Maybe not
+);
+
+create table scraping.LOlEMatches(
+    RowId SERIAL PRIMARY KEY,
+    Time timestamp not null default UTC(),
+    MatchId int references bets.Match (RowId) not null unique,
+    --Custom: The Short names are summed followed by the UNIX TimeStamp. 
+    LoleMatchId int not null,
+    CompletionNotified boolean default false  not null,
+    GTMatchLink text not null
 );
 
 create table Meta.Inquiry(

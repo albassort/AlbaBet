@@ -1,4 +1,7 @@
 import ../puppeteer/puppeteerWrapper
+import ./groupby
+import std/uri
+import pretty
 import strformat
 import ../puppeteer/parsers
 import db_connector/db_postgres
@@ -21,27 +24,27 @@ const goToHltv = PuppeteerRequest(call: GoToPage, url : "https://hltv.org/matche
 const dumpRequest = PuppeteerRequest(call: DumpPage, includeNetwork : true)
 
 
-const click = PuppeteerRequest(call: click, selector : "div.matches-sort-by-toggle:nth-child(2)")
+const getALlMatchesClick = PuppeteerRequest(call: click, selector : "div.matches-sort-by-toggle:nth-child(2)")
 
 proc scrapeHltv*(db : DbConn, socket : Socket) {.gcsafe.} =
 
     
     discard requestPuppeteer(socket, goToHltv)
-    discard requestPuppeteer(socket, click)
+    discard requestPuppeteer(socket, getALlMatchesClick)
 
     let dump = requestPuppeteer(socket, dumpRequest).get().to(PageDump)
 
     let hltvData = parseHltv(dump.html)
     echo hltvData
     var urls : HashSet[string]
-    let images = teamToImage(dump, hltvData, urls)
+    let imageUrls = teamToImage(dump, hltvData, urls)
     var leftPage = false
-    for playerName, imageData in images.pairs:
-      let sum = secureHash(imageData.data)
-      db.exec(insertImage, sum, imageData.data, imageData.format, "players-csgo-small/" & playerName  )
-    #we need to also scrape the big images. We will only do this if we do not have them in the database
+    for playerName, imageUrlData in imageUrls.pairs:
+      let sum = secureHash(imageUrlData.data)
+      db.exec(insertImage, sum, imageUrlData.data, imageUrlData.format, "players-csgo-small/" & playerName  )
+    #we need to also scrape the big imageUrls. We will only do this if we do not have them in the database
 
-    let bigUrlsRetrieved = db.getAllRows(sql"select VanityUrl from meta.images").map(x=> x[0]).toHashSet()
+    let bigUrlsRetrieved = db.getAllRows(sql"select VanityUrl from meta.imageUrls").map(x=> x[0]).toHashSet()
 
     proc formatName(a : string) : string = 
       "players-csgo-big/" & a
@@ -101,14 +104,14 @@ proc scrapeHltv*(db : DbConn, socket : Socket) {.gcsafe.} =
       except:
         discard
       let pageDump = requestPuppeteer(socket, dumpRequest).get().to(PageDump)
-      let images = getHltvBigImage(pageDump.html) 
+      let imageUrls = getHltvBigImage(pageDump.html) 
       echo url
-      for (name, imageUrl) in images:
-        if imageUrl in pageDump.responses:
+      for (name, imageUrlUrl) in imageUrls:
+        if imageUrlUrl in pageDump.responses:
 
-          let response = pageDump.responses[imageUrl]
+          let response = pageDump.responses[imageUrlUrl]
           let format = response.headers["content-type"]
-          let data = pageDump.responses[imageUrl].body 
+          let data = pageDump.responses[imageUrlUrl].body 
           let sum = secureHash(data)
           db.exec(insertImage, sum, data, format, formatName(name) )
 
@@ -118,3 +121,179 @@ proc scrapeHltv*(db : DbConn, socket : Socket) {.gcsafe.} =
         discard requestPuppeteer(socket, goToHltv).get()
       except:
         discard
+
+
+proc searchForTeam(socket : Socket, player : string) : Option[(string, string)] {.gcsafe.} =
+  let teamSearchPage = "https://game-tournaments.com/en/lol/team?t=" & player
+  let teamSearch = PuppeteerRequest(call: GoToPage, url :  teamSearchPage)
+  discard requestPuppeteer(socket, teamSearch)
+  let teamDump = requestPuppeteer(socket, dumpRequest).get().to(PageDump)
+  let players = getPlayersOnGLPage(teamDump.html)    
+  if player in players:
+    return some(players[player])
+  return none[(string, string)]()
+
+proc searchForUrl(url : string, response : Table[string, PuppeteerResponse]) : Option[PuppeteerResponse]=
+
+  let uri = parseUri(url)
+  var path = uri.path
+  let pathSplit = path.split(".")
+  if path.len > 1:
+    path = pathSplit[0 .. ^2].join("")
+  for (key,val) in response.pairs:
+    echo (key,path)
+    if key.contains(path):
+      return some(val)
+
+
+proc scrapeLole*(db : DbConn, socket : Socket) {.gcsafe.} =
+  
+  let url = "https://lolesports.com/en-US/"
+  let pageRequest = PuppeteerRequest(call: GoToPage, url :  url)
+  let clickAllData = """button.group div.ai_center svg[width='24']"""
+
+  let doClick = PuppeteerRequest(call: click, selector: clickAllData) 
+    
+  let dumpRequest = PuppeteerRequest(call: DumpPage, includeNetwork : false)
+  discard requestPuppeteer(socket, pageRequest)
+
+  for x in 0 .. 1000:
+    discard requestPuppeteer(socket, doClick)
+
+  let dump = requestPuppeteer(socket, dumpRequest).get()
+  var protoMatches = getLoleProtoMatches(dump["html"].getStr())
+  let matchIds = toHashSet db.getAllRows(sql"select LoleMatchId from scraping.LOlEMatches").map(x=> x[0])  
+  var teamsAlreadyFound = db.getAllRows(sql"select TeamNameShort, GTLink from scraping.LOLETeamLookup").keyval(x=> x[0], y=> y[1])
+  # If match already scraped, dont bother.
+  var players : HashSet[string]
+  var protoClone = protoMatches
+  for match in protoMatches: 
+    if match.matchId in matchIds or match.playerLeft == "TBD" or match.playerRight == "TBD":
+      protoClone.excl(match)
+      continue
+
+    if match.playerLeft notin teamsAlreadyFound: 
+      players.incl(match.playerLeft)
+    if match.playerRight notin teamsAlreadyFound:
+      players.incl(match.playerRight)
+  protoMatches = protoClone
+  
+  let teamQuery = "#team_list > tr > td.teamlogosm a"
+  var result = newTable[string, string]()
+  
+  let teamsAlreadyFoundHashSet = toHashSet(teamsAlreadyFound.keys.toSeq())
+  let willAndHaveFound = players+teamsAlreadyFoundHashSet
+
+  var playerToImage = newTable[string, PuppeteerResponse]()
+  var matchesToScrape : Hashset[LOLEProtoMatch]
+  db.exec(sql"BEGIN")
+  for player in players:
+    let lookForPlayer = searchForTeam(socket, player)
+    if lookForPlayer.isNone():
+      continue                 
+    #We're getting the data on the new found player page!
+    let (longName, url) = lookForPlayer.get()
+    teamsAlreadyFound[player] = url
+    let teamPage = PuppeteerRequest(call: GoToPage, url :  url)
+    discard requestPuppeteer(socket, teamPage)
+
+    let teamPageResponse = requestPuppeteer(socket, dumpRequest).get().to(PageDump)
+    var imageUrl : string
+    let allMatches = getGLImgAndUpcoming(teamPageResponse.html, imageUrl)
+    var extraPlayers : HashSet[string]
+
+    for match in allMatches:
+      let playerRight = match.playerRight
+
+      let playerLeft = match.playerLeft
+      if playerRight notin willAndHaveFound:
+        extraPlayers.incl(playerRight)
+      if playerLeft notin willAndHaveFound:
+        extraPlayers.incl(playerLeft) 
+    # Now we're getting the extra player images 
+    for extraPlayer in extraPlayers:
+      let found = searchForTeam(socket, extraPlayer)
+      if found.isNone():
+        continue                 
+      let (longName, url) = found.get()
+
+      teamsAlreadyFound[extraPlayer] = url
+      let teamPage = PuppeteerRequest(call: GoToPage, url :  url)
+      let teamPageResponse = requestPuppeteer(socket, dumpRequest).get().to(PageDump)
+      var extraUrl : string
+      #we don't care about the matches on their page it might cause duplicates
+      let allMatches = getGLImgAndUpcoming(teamPageResponse.html, extraUrl)
+      let responseFound = searchForUrl(extraUrl, teamPageResponse.responses)
+      if responseFound.isNone():
+        echo "AAAAAAAAAAAAAAAA 2"
+        continue
+      let response = responseFound.get()
+      playerToImage[extraPlayer] = response
+
+
+    let responseFound = searchForUrl(imageUrl, teamPageResponse.responses)
+    if responseFound.isNone():
+      echo "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAa"
+      echo imageUrl
+      break;
+
+    playerToImage[player] = responseFound.get()
+    matchesToScrape.incl(toHashSet(allMatches))
+    db.exec(sql"INSERT INTO scraping.LOLETeamLookup(TeamNameShort, TeamNameLong, GTLink) VALUES (?, ?, ?)",      player, longName, url)    
+
+  for (playerName, response) in  playerToImage.pairs:
+    let format = response.headers["content-type"]
+    let data =  response.body
+    let sum = secureHash(data)
+    db.exec(insertImage, sum, data, format, "players-lol-large/" & playerName  )
+
+  var playersScraped : HashSet[string]
+  for match in protoMatches:
+    for team in @[match.playerLeft, match.playerRight]:
+      if team in playersScraped: continue
+      playersScraped.incl(team)
+      if team notin teamsAlreadyFound:
+        echo "THIS SHOULDN'T HAPPEN PLEASE I HOPE I SEE THIS LOLE"
+        continue
+
+      let url = teamsAlreadyFound[team]
+      let pageRequest = PuppeteerRequest(call: GoToPage, url : url)
+      discard requestPuppeteer(socket, pageRequest)
+      let teamPageResponse = requestPuppeteer(socket, dumpRequest).get().to(PageDump)
+      var image : string
+      let allMatches = getGLImgAndUpcoming(teamPageResponse.html, image)
+      print allMatches
+      matchesToScrape.incl(toHashSet allMatches)
+
+  var matchIdsScraped : HashSet[string]
+
+  proc formatName(a : string) : string = 
+    "players-lol-large/" & a
+
+  for match in matchesToScrape:
+    if match.matchId in matchIdsScraped: continue
+    matchIdsScraped.incl(match.matchId)
+
+    let leftName = match.playerLeft
+    let rightName = match.playerLeft
+    let matchName = match.tournament
+    let title =  &"{leftName} V.S {rightName} at {matchName}"
+
+    let meta = %* {"Game" : "LOL", "Event" : matchName, "Url" : match.matchUrl }
+    let matchId = createNewMatch(db, title, "",
+                                  @[leftName, rightName], @[formatName(leftName), 
+                                  formatName(rightName)], float 5.0, 
+                                  int match.time.toUnix(), meta).get()
+    db.exec(sql"""
+    insert into scraping.LOlEMatches(MatchId, LoleMatchId,GTMatchLink) Values (?,?,?)
+    """, matchId, match.matchId, match.matchUrl)
+    
+  db.exec(sql"COMMIT")
+
+when isMainModule:
+
+  let socket = newSocket(AF_UNIX,SOCK_SEQPACKET, IPPROTO_IP)
+  connectUnix(socket, "../puppeteer/puppeteer.sock")
+  let db = makeNewDbConn()
+  scrapeLole(db, socket)
+

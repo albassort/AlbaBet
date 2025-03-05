@@ -1,4 +1,5 @@
 import net
+import ../lib/postgresssy
 import std/base64
 import std/monotimes
 import tables
@@ -20,8 +21,10 @@ type
     DumpPage = "dumpPage",
     Reload = "reload",
     Ping = "ping",
-    GetUrl = "getURl"
-    click = "click"
+    GetUrl = "getURl",
+    click = "click",
+    Query = "query",
+    Type = "type"
   PuppeteerError* = enum
     TimedOut, Dead
   PuppeteerRequest* = object
@@ -33,8 +36,11 @@ type
         includeNetwork* : bool
       of Reload, Ping, GetUrl:
         unused* : bool
-      of click:
+      of click, Query:
         selector* : string
+      of Type:
+        text* : string
+        typeSelector* : string
   PuppeteerResponse* = object
     body* : string
     headers* : Table[string, string] 
@@ -127,9 +133,13 @@ proc teamToImage*(dump : PageDump, hltvData : seq[HltvMatch], urls: var HashSet[
   result = imageToUrl
  
 when isMainModule:
+  echo "!"
   let socket = newSocket(AF_UNIX,SOCK_SEQPACKET, IPPROTO_IP)
   connectUnix(socket, "./puppeteer.sock")
-  let url = "https://google.com"
+  let db = makeNewDbConn()
+  scrapeLole(db, socket)
+
+  #[
   let pageRequest = PuppeteerRequest(call: GoToPage, url :  url)
   let dumpRequest = PuppeteerRequest(call: DumpPage, includeNetwork : true)
 
@@ -137,3 +147,4 @@ when isMainModule:
   let dump = requestPuppeteer(socket, dumpRequest).get().to(PageDump)
   
   echo getHltvWinners(dump.html)
+]#

@@ -107,6 +107,13 @@ type
     sum : float64
     matchId : string
     choiceIndex : int
+
+  PromoCodes = object 
+    time : Unix
+    code : string
+    commission : float
+    isActive : bool
+    numOfUsers : int
   UserDataResponse = object
     userId : string
     displayName : string
@@ -125,7 +132,7 @@ type
     gemChangeOverTime : seq[Option[GemChangeEvent]]
     winnings : Table[string, int]
     influnecerData : seq[InfluencerData]
-    promoCodeData : Table[string, int]
+    promoCodeData : seq[Option[PromoCodes]]
   GemChangeEvent = object
     time : Unix
     isDeposit : bool
@@ -913,9 +920,7 @@ proc getUserDataImpl(verifiedUser : User, b : ApiData) : UserDataResponse =
             WHERE  misccause IN (SELECT c FROM   choices); 
           """, verifiedUser.userRowId).toSeq().map(x=>x.get())
 
-  let promoCodes = fastRowsTyped[(int, string)](b.db, sql"select count(*), PromoCode from private.Users where PromoCode in (select Code from meta.PromoCodes where userRowId = ?) group by PromoCode;", $verifiedUser.userrowid)
-  .toSeq().keyval(x=> x.get()[1], y => y.get()[0])
-
+  let promoCodes = fastRowsTyped[PromoCodes](b.db, sql"select PromoCodes.timeCreated, PromoCode, CommissionPercent, PromoCodes.IsActive, count(*) from private.Users join Meta.PromoCodes on Code = PromoCode  where PromoCode in (select Code from meta.PromoCodes where userRowId = 1055) group by PromoCode, TimeCreated, CommissionPercent, PromoCodes.isActive;", $verifiedUser.userrowid).toSeq()
 
   print gemsWonByMatch
   let depositEvents = getDepositEvents(verifiedUser, b)
@@ -1582,7 +1587,10 @@ proc scheduledTasks() {.thread, gcsafe.} =
       """
       sendMessageToDiscord(message, uint64 MatchEnd)
       b.db.exec(sql"update scraping.hltvmatches set CompletionNotified = true where rowId = ? ", hltvId ) 
-      
+
+  tasks.every(cron(x/10, x,x,x,x)) do ():
+    profile b.db, "Scrape Lole", "none", uint64 MinorErrors, true:
+      scrapeLole(b.db, socket)    
   {.gcsafe}:
     tasks.start()
 

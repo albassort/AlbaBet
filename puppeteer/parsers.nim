@@ -1,4 +1,10 @@
 import std/cmdline
+import streams
+import tables
+import algorithm
+import sets
+import css3selectors
+import chame/minidom
 import Options
 import math
 import times
@@ -14,14 +20,25 @@ type
   Player* = object
     playerName* : string
     playerImg* : string
-  HltvMatch* = object
+
+  MatchTemplate* = object of RootObj
     matchId* : int
     playerLeft* : Option[Player]
     playerRight* : Option[Player]
     timeStart* : Time
     url* : string 
-    matchEventName* : string 
+    matchEventName* :string 
 
+  HltvMatch* = object of MatchTemplate
+  LOLEMatch* = object of MatchTemplate
+  #This is used to figure out which mathces have been scraped and which haven't. 
+  LOLEProtoMatch* = object
+    matchId* : string
+    playerLeft* : string
+    playerRight* : string 
+    time* : Time
+    matchUrl* : string
+    tournament* : string
 proc nullCheck(a : XmlNode) : bool =
   return ($a).len == 0
 
@@ -97,3 +114,89 @@ proc getHltvWinners*(a : string): Option[string] =
       if not nullCheck teamname:
         result = some(teamname.innerText)
 
+proc getLoleProtoMatches*(a : string) : HashSet[LOLEProtoMatch] =  
+
+  let html = parseHtml(a)
+
+  let getAllMatches = """div.px_200.py_75  div.bdr_4px.w_100\%  div.w_100\%.jc_center.ai_center"""
+  let matches = html.querySelectorAll(getAllMatches) 
+  for match in matches:
+    let timeinter = match.querySelector("time")
+    if $timeinter == "": continue
+    let time = timeinter.attr("datetime")
+    let matchResult = new LOLEMatch
+    let timeParsed = parseTime(time, "yyyy-MM-dd'T'HH:mm:sszzz", utc())
+    let queries = match.querySelectorAll("p")
+    var playersFound : seq[string]
+    for q in queries:
+      let name = q.innerText
+      if name == "THB": continue
+      playersFound.add(name)
+    if playersFound.len != 2:
+      continue
+    var sum = 0
+    playersFound.sort()
+    let id = playersFound.join("-") & "-" & $timeParsed
+    let protoMatch = new LOLEProtoMatch 
+    protoMatch[].matchId = id
+    protoMatch[].playerLeft = playersFound[0]
+    protoMatch[].playerRight = playersFound[1]
+    protoMatch[].time = timeParsed
+    result.incl(protoMatch[])
+
+proc getPlayersOnGLPage*(a : string) : Table[string, (string, string)] = 
+  let parsed = parseHtml(a)
+  let teamQuery = "#team_list > tr > td.teamlogosm a"
+  let parent = "https://game-tournaments.com"
+  for team in parsed.querySelectorAll(teamQuery):
+    let shortName = team.innerText
+    let longName = team.attr("title")
+    let url =  parent & team.attr("href")
+    result[shortName] = (longName, url)
+
+proc getGLImgAndUpcoming*(html : string, url : var string) : seq[LOLEProtoMatch] =
+  let parsedPre : Document = minidom.parseHtml(newStringStream(html))
+
+  let parsed = Node(parsedPre)
+  let getPicture = ".teamheader  picture img"
+
+  let parent = "https://game-tournaments.com"
+  let getAllUpcomingMatches = "#block_matches_current tr"
+  let getTournament = "td.tournament a"
+  let getTime = "span.sct"
+  let playersSearch = "a.mlink b"
+  let getLink = "a.mlink"
+  let interurl = parsed.querySelector(getPicture)
+  if not interurl.isNil:
+    url = parent & interurl.getAttr("src")
+
+  let upcoming = parsed.querySelectorAll(getAllUpcomingMatches)  
+
+  for match in upcoming:
+    let output = new LOLEProtoMatch
+    var players : seq[string]
+    for found in match.querySelectorAll(playersSearch):
+      echo found
+      if found.isNil:
+        continue
+      players.add($found.childList[0])
+    if players.len != 2: 
+      echo "!"
+      continue
+    
+    players.sort()
+    echo players
+    let tournament =  match.querySelector(getTournament).getAttr("data-original-title")
+    let time = match.querySelector(getTime).getAttr("data-time")
+    let timeParsed = parseTime(time, "yyyy-MM-dd' 'HH:mm:ss", utc())
+
+    let id = players.join("-") & "-" & $timeParsed
+    let matchUrl = "https://game-tournaments.com" & match.querySelector(getLink).getAttr("href")
+
+    output[].matchId = id
+    output[].playerLeft = players[0] 
+    output[].playerRight = players[1] 
+    output[].time = timeParsed
+    output[].matchUrl = matchUrl
+    output[].tournament = tournament
+    result.add(output[])
