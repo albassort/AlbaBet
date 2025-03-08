@@ -1,6 +1,6 @@
 <script>
   import { onMount } from 'svelte';
-  import { betMeta, user } from '../lib/store';
+  import { betCache, user } from '../lib/store';
   import InflunecerData from './constituent/InflunecerData.svelte';
   import A from './constituent/A.svelte';
   import ManageGems from './ManageGems.svelte';
@@ -150,8 +150,8 @@
   });
   function matchIdToMatch(matchId) {
     console.log(matchId);
-    console.log(Object.values($betMeta));
-    return Object.values($betMeta).filter((x) => x.rowId == matchId)[0];
+    console.log(Object.values($betCache));
+    return Object.values($betCache).filter((x) => x.rowId == matchId)[0];
   }
   function getMatchOutcome(betId) {
     console.log(betId);

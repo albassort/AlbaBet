@@ -168,7 +168,12 @@
     </div>
     <div style="width: 90%">
       {#if newAddress}
-        <InputTextCriteria placeholder="Withdraw Address" criteria={criteriaAddress} />
+        <div style="display: flex; gap:10px;">
+          <InputTextCriteria placeholder="Withdraw Address" criteria={criteriaAddress} />
+          <div style="width: 50%">
+            <InputTextCriteria placeholder="Name" criteria={criteriaAddress} />
+          </div>
+        </div>
       {:else}
         <select style="width : 100%">
           <option>test</option>
@@ -177,7 +182,11 @@
     </div>
 
     <div style="width: 20%">
-      <CheckBox bind:checked={newAddress} checkBoxLabel="Add New" />
+      {#if newAddress}
+        <CheckBox bind:checked={newAddress} checkBoxLabel="Add New" />
+      {:else}
+        <CheckBox bind:checked={newAddress} checkBoxLabel="Use Old" />
+      {/if}
     </div>
   </div>
   <div in:fly id="withdrawal-options">
@@ -214,10 +223,7 @@
     <small>By clicking confirm you confirm that this transaction may not be refundable</small>
   </div>
 
-  <button
-    on:click={() => popup(true, 'Your withdrawal request was made successfully!')}
-    in:scale={{ speed: 1000 }}>Submit!</button
-  >
+  <button> </button>
 </div>
 
 <style>

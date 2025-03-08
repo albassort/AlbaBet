@@ -1,6 +1,6 @@
 <script>
   import { sleep } from '@app/lib/consts';
-  import { betMeta, cacheData } from '@app/lib/store';
+  import { betCache, cacheData } from '@app/lib/store';
   import { onMount } from 'svelte';
 
   import * as echarts from 'echarts';
@@ -255,7 +255,7 @@
   async function doSankeyGraph(node) {
     // choice -> match -> code -> total
     //
-    while (!$betMeta) {
+    while (!$betCache) {
       await sleep(1);
     }
     sankeyOptions.series[0].data = [];
@@ -272,11 +272,11 @@
     let labels = new Set();
     Object.entries(output).forEach(([x, y]) => {
       y.forEach((z) => {
-        let team = $betMeta[x].options[z.choiceIndex - 1];
+        let team = $betCache[x].options[z.choiceIndex - 1];
         let value = z.sum;
         let object = {
           source: team,
-          target: $betMeta[x].title.split(' at ')[0],
+          target: $betCache[x].title.split(' at ')[0],
           value: value,
         };
 
@@ -305,7 +305,7 @@
         });
         let object = {
           target: code,
-          source: $betMeta[x].title.split(' at ')[0],
+          source: $betCache[x].title.split(' at ')[0],
           value: sum,
         };
 
@@ -374,7 +374,7 @@
   function barChart(node) {}
 
   async function doBarChar(node) {
-    while (!$betMeta) {
+    while (!$betCache) {
       await sleep(1);
     }
     let influnecerData = unRollValues($cacheData.userInfo.influnecerData);
@@ -405,7 +405,7 @@
       };
 
       let matches = groupedMatch[matchId];
-      let match = $betMeta[matchId];
+      let match = $betCache[matchId];
       template.name = match.title.split(' at ')[0];
       let groupedPromo = Object.groupBy(matches, (val) => {
         return val.code;

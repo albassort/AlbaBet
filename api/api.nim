@@ -125,7 +125,7 @@ type
     withdrawaltargets : Table[string, WithdrawaltargetsPublic]
     withdrawalEvents : seq[UserWithdrawalEventPublic]
     depositEvents : seq[UserDepositEventPublic]
-    gemsWon : uint
+    gemsWon : float64
     bets : seq[Pots]
     betsWon : seq[int]
     betsPending : seq[int]
@@ -139,7 +139,7 @@ type
     isPot : bool
     isMatchWin : bool
     isWithdrawal : bool
-    currentGems : uint
+    currentGems : float
   UserBetPositions = object
     betComplete : bool = false
     totalBet : uint64 = 0
@@ -226,7 +226,10 @@ type
     subject : string
     category : string
     body : string
-
+  SearchRequest = object 
+    players : Option[seq[string]]
+    events : Option[seq[string]]
+    games : Option[seq[string]]
   #the one that actually goes out
 
   BetPush = object
@@ -499,7 +502,9 @@ proc onUncaughtException(a : Request, b : ApiData, e : ref Exception ) {.gcsafe,
 
 proc `%`(a : Unix) : JsonNode =
   newJInt(int(a))
+proc `%`(a : DateTime) : JsonNode =
 
+  newJInt(int(a.toUnix()))
 
 proc parseIntFromParams(key : string, default : int, params : Table[string, string]) : int =
   let keyCaps = key.capitalizeAscii()
@@ -861,7 +866,7 @@ proc getUserDataImpl(verifiedUser : User, b : ApiData) : UserDataResponse =
     verifiedUser.userRowId
   ).map(x=> parseInt x[0])
 
-  let gemsWon = parseUint b.db.getRow(
+  let gemsWon = parseFloat b.db.getRow(
     sql"select coalesce(sum(gems), 0) from private.usergembalancechange where userRowId = ? and matchWinningRowid is not null;",
     verifiedUser.userRowId
   )[0]
@@ -1209,6 +1214,92 @@ proc matchUpdates(a : Request, b : ApiData)  =
   keepAliveChannel.send(message[])
   #  TODO: Maybe, when i use LMDB fast storage, just do a keyval thing here
 
+proc getPinnedBets(db : db_postgres.DBConn) : seq[OpenMatches] =
+  #TODO: IMPLEMENT ALGORITHM FOR THIS, PROHBABLY IF WE HAVE ACTIVE USERS
+  fastRowsTyped[OpenMatches](db, sql"select * from bets.OpenMatches order by RANDOM() limit 4;").toSeq().map(x=>x.get())
+
+proc getPinnedPage(a : Request, b : ApiData) =
+  let timeout = 60*3
+  let mostRecentClosing = fastRowsTyped[OpenMatches](b.db, sql"select * from bets.openMatches order by TimeToClose limit 3;").toSeq().map(x=> x.get())
+
+  let allGames = b.db.getAllRows(sql"select distinct metaData->>'Game' from bets.match where length(metaData->>'Game') > 1 ;").map(x=> x[0])
+  let allEvents = b.db.getAllRows(sql"select distinct metaData->>'Event' from bets.match where length(metaData->>'Event') > 1 ;").map(x=> x[0])
+  let allPlayers = fastRowsTyped[(seq[string],)](b.db, sql"select array_agg(distinct options_flat) from bets.match, lateral unnest(options) as options_flat").toSeq().map(x=> x.get()[0])
+
+  let pinned = getPinnedBets(b.db)
+  let response = %* {
+      "pinned" : pinned.keyVal(x=> x.matchId, y=> y),
+      "closingSoon" : mostRecentClosing.keyVal(x=> x.matchId, y=> y),
+      "allPlayers" : (toSeq toHashSet allPlayers)[0],
+      "allEvents" : allEvents,
+      "allGames" : allGames
+    }
+
+  let customHeaders = {"Cache-Control" : "max-age=" & $timeout}.newTable()
+  respondJson(a,b, true, response, customHeaders)
+
+proc searchForBets(a : Request, b : ApiData) =
+  let params =
+    try: 
+      (parseJson a.body).to(SearchRequest)
+    except CatchableError as e:
+      a.respond(400, "Missing/Incorrect paramaters!")
+      return
+
+  echo params
+  if params.players.isNone() and params.events.isNone() and params.games.isNone():
+    a.respond(200, "{}", respondPreflight(a))
+    return
+
+  var queryString = "select * from bets.matchData where 1=1"
+  var players : string  
+  var events: string
+  var games : string  
+
+  if params.players.isSome() and params.players.get().len > 0:
+    queryString.add(" and options && ?")
+    players = dollarPostgres(params.players.get())
+  else:
+    queryString.add(" and ? is not null")
+    players = "!" 
+
+  if params.games.isSome() and params.games.get().len > 0:
+    queryString.add(" and metadata->>'Game' = any (?)")
+    games = dollarPostgres(params.games.get())
+  else:
+    queryString.add(" and ? is not null")
+    games = "!" 
+
+  if params.events.isSome() and params.events.get().len > 0:
+    queryString.add(" and metaData->>'Event' = any (?)")
+    events = dollarPostgres(params.events.get())
+  else:
+    queryString.add(" and ? is not null")
+    events = "!" 
+  
+  let query = fastRowsTyped[OpenMatches](b.db, sql(queryString), players, games, events).toSeq().map(x=> x.get).keyval(x=> x.matchId, y=> y)
+  echo queryString
+  respondJson(a,b, true, query)
+
+proc getMatchById(a : Request, b : ApiData) =
+
+
+  let uri = convertUriQueryToTable a.path
+  let matchId =
+    try:
+      toUUID(getOrDefault(uri, "MATCHID", ""))
+    except:
+      a.respond(403, "", respondPreflight(a))
+      return
+
+  let result = getRowTyped[OpenMatches](b.db, sql"select * from bets.matchdata where matchId = ?", $matchId)
+
+  if result.isNone():
+    a.respond(400, "{}", respondPreflight(a))
+  let gotten = result.get()
+  let response = %* {gotten.matchid : gotten}
+  respondJson(a,b, true, response)
+    
 proc taken(a : Request, b : ApiData) =
 
   let uri = convertUriQueryToTable a.path
@@ -1260,30 +1351,10 @@ proc takeInquiry(a : Request, b : ApiData) {.gcsafe.}=
       user.get().userRowId
 
   let inquiryId = b.db.getRow(insertInquiryRoot, userId,  inquiry.category, inquiry.subject, inquiry.body)  
+
   #sendMessageToDiscord(discordMessage, uint64 Inquires)
   a.respond(200, "")
 
-proc getSearchMeta(a : Request, b : ApiData) {.gcsafe.}=
-  var players : HashSet[string]
-  var game : HashSet[string]
-  var events : HashSet[string]
-  for match in fastRowsTyped[Match](b.db, sql"select * from bets.match"):
-    let gotMatch = match.get()
-    for player in gotMatch.options:
-      players.incl(player)
-
-    let json = gotMatch.metaData
-    try:
-      game.incl(json["Game"].getStr())
-      events.incl(json["Event"].getStr())
-    except:
-      continue
-  let result = %* {
-      "players": toSeq players,
-      "games": toSeq game,
-      "events" :toSeq  events
-    }
-  a.respond(200, toJson result, respondPreflight(a))
 
 proc submitIdVeriification(a : Request, b : ApiData) =
   var user : User
@@ -1519,6 +1590,8 @@ proc scheduledTasks() {.thread, gcsafe.} =
   let b = init()
   try:
     scrapeHltv(b.db, socket)
+
+    scrapeLole(b.db, socket)    
   except Exception as e: 
     echo e[]
     discard 
@@ -1540,20 +1613,22 @@ proc scheduledTasks() {.thread, gcsafe.} =
     let usersToUpdate = validateAllSingleWithdrawal(b.cryptoClients, b.db)
 
   #group Withdrawal Request
-  tasks.every(cron(0, x/30, x, x, x)) do ():
+  tasks.every(cron(x/20, x, x, x, x)) do ():
     let users = validateGroupWithdrawalBTC(b.cryptoClients.btc, b.db)
   #Webscraping
-
   tasks.every(cron({31}, x/2, x, x, x)) do ():
     #TODO: Hook this up to the database. Its output should be recorded in the job update
     try:
       scrapeHltv(b.db, socket)
+      scrapeLole(b.db, socket)    
     except:
       socket.close()     
       socket = newSocket(AF_UNIX,SOCK_SEQPACKET, IPPROTO_IP)
       connectUnix(socket, "../puppeteer/puppeteer.sock")
+
+  #Checks matches to see if they have completed
   tasks.every(cron(x/30, x,x,x,x)) do ():
-    let rows = b.db.getAllRows(sql"""
+    let hltvRows = b.db.getAllRows(sql"""
         SELECT hltvmatches.rowid,
               match.rowid,
               match.metadata ->> 'Url'
@@ -1567,30 +1642,52 @@ proc scheduledTasks() {.thread, gcsafe.} =
 
     let dumpRequest = PuppeteerRequest(call: DumpPage, includeNetwork : false)
 
-    for (hltvId, matchId, url) in rows: 
+    for (hltvId, matchId, url) in hltvRows: 
       if url == "": continue
       let goto = PuppeteerRequest(call: GoToPage, url : url, waitForNetwork : true) 
       try:
         discard requestPuppeteer(socket, goto)
+        let page = requestPuppeteer(socket, dumpRequest).get().to(PageDump)
+        let winners = getHltvWinners(page.html)
+
+        if winners.isNone(): continue
+        let message = &""" 
+        @everyone
+        CS2 Match ended in {winners.get()}'s victory. 
+        Please review the victory here and confirm:
+        {url}
+        """
+        sendMessageToDiscord(message, uint64 MatchEnd)
+        b.db.exec(sql"update scraping.hltvmatches set CompletionNotified = true where rowId = ? ", hltvId ) 
       except:
-        discard
+        socket.close()
+        socket = newSocket(AF_UNIX,SOCK_SEQPACKET, IPPROTO_IP)
+        connectUnix(socket, "../puppeteer/puppeteer.sock")
 
+    let loleRows = b.db.getAllRows(sql"select LOLEMatches.rowid, GTMatchLink from scraping.LOLEMatches join bets.match on bets.match.rowid = lolematches.matchid where UTC() > match.TimeToClose and isComplete = false and CompletionNotified = false;").map(x=> (x[0], x[1]))
+
+    for (id, url) in loleRows:
+
+      let goto = PuppeteerRequest(call: GoToPage, url : url, waitForNetwork : true) 
+      discard requestPuppeteer(socket, goto)
+      let buttonSelector = "a.btn-default"
+      let revealWinner = PuppeteerRequest(call: click, selector : buttonSelector)
+
+      discard requestPuppeteer(socket, revealWinner)
+      sleep 500
       let page = requestPuppeteer(socket, dumpRequest).get().to(PageDump)
-      let winners = getHltvWinners(page.html)
-
-      if winners.isNone(): continue
-      let message = &""" 
-      @everyone
-      CS2 Match ended in {winners.get()}'s victory. 
+      let winner = getGLWinner(page.html)
+      echo winner
+      if winner.isNone():
+        continue
+      let message = &"""@everyone
+      CS2 Match ended in {winner.get()}'s victory. 
       Please review the victory here and confirm:
       {url}
       """
       sendMessageToDiscord(message, uint64 MatchEnd)
-      b.db.exec(sql"update scraping.hltvmatches set CompletionNotified = true where rowId = ? ", hltvId ) 
+      b.db.exec(sql"update scraping.LOLEMatches set CompletionNotified = true where rowId = ? ", id ) 
 
-  tasks.every(cron(x/10, x,x,x,x)) do ():
-    profile b.db, "Scrape Lole", "none", uint64 MinorErrors, true:
-      scrapeLole(b.db, socket)    
   {.gcsafe}:
     tasks.start()
 
@@ -1624,8 +1721,10 @@ paths["taken"] = taken
 paths["getAllMatches"] = getAllMatches
 paths["cdn"] = getImage
 paths["inquire"] = takeInquiry
-paths["matchsearchoptions"] =  getSearchMeta
 paths["idverification"] =  submitIdVeriification
+paths["getpinned"] = getPinnedPage
+paths["searchmatches"] = searchForBets
+paths["matchbyid"] = getMatchById
 # let signingKey = newSubkey({ForSigning})
 # let transportKey = newSubkey({ForTransport, ForStorageEncryption})
 # let certUnencrypted = newCert(@[signingKey, transportKey])

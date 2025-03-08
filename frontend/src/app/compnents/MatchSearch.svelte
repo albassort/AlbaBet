@@ -6,109 +6,36 @@
   import MatchSearchResult from './constituent/MatchSearchResult.svelte';
   import { onMount } from 'svelte';
   import CheckBox from './constituent/CheckBox.svelte';
-  import { useTooltip, callAPIGet, changePage, sleep, getApiPath } from '@app/lib/consts';
-  import { betLocalStore, betMeta } from '@app/lib/store';
+  import {
+    useTooltip,
+    callAPIGet,
+    changePage,
+    sleep,
+    getApiPath,
+    callAPIPost,
+  } from '@app/lib/consts';
+
+  import { betCache, addToBetCache } from '@app/lib/store';
   import ToggleViewButton from './constituent/ToggleViewButton.svelte';
   import ToggleButton from './constituent/ToggleButton.svelte';
 
   //TODO: Not sure if its a good idea to like, do this logic on a need-to-use basis. Maybe making a webworker that does this stuff could be a good idea
   //
-  let searchOptions = {
-    showClosedBets: false,
-  };
-  onMount(async () => {
-    let matches = await callAPIGet('getAllMatches');
-    let store = $betLocalStore;
-    if (store == null) {
-      store = {};
-    }
-    Object.entries(matches.body).forEach(([key, val]) => {
-      if (store != null && key in store) {
-        store[key].gems = val.gems;
-      } else {
-        store[key] = {
-          gems: [],
-        };
-
-        store[key].gems = val.gems;
-      }
-    });
-    betLocalStore.set(store);
-  });
-  let matchesFiltered = {};
-  let hideClosed = true;
-  betMeta.subscribe((x) => {
-    if (x != null && x != undefined && x.set == true) {
-      filterMatches();
-
-      console.log(x);
-
-      submitSearch();
-    }
-  });
-  function filterMatches() {
-    console.log('#~!!@!@#@!');
-    if ($betMeta == undefined || $betMeta == null || $betMeta.set == false) {
-      return;
-    }
-
-    matchesFiltered = structuredClone($betMeta);
-    let nowUnix = Math.floor(Date.now() / 1000);
-    console.log(nowUnix);
-    console.log(matchesFiltered);
-    if (hideClosed) {
-      Object.entries(matchesFiltered).forEach(([key, val]) => {
-        if (nowUnix > val.timeEnded) {
-          delete matchesFiltered[key];
-        }
-      });
-    }
-
-    console.log(matchesFiltered);
-  }
-  let options = [];
-  let show = false;
-  let temporaryTesting = [];
-  betMeta.subscribe((meta) => {
-    if (!meta) {
-      return;
-    }
-    let i = 0;
-    let max = 4;
-    Object.keys(meta).forEach((key) => {
-      if (i == max) {
-        return;
-      }
-      temporaryTesting.push(key);
-      i += 1;
-    });
-
-    temporaryTesting = temporaryTesting;
-
-    console.log(temporaryTesting);
-  });
+  let searchOptions = {};
+  let pinned = {};
+  let pinnedCount = 0;
+  let soonClosing = {};
 
   let searchcache = null;
-  let playerSearch = () => {};
-  let eventSearch = () => {};
-
-  let playersFound = [];
-  let eventsFound = [];
-
-  let showPlayersFound = false;
-  let showEventsFound = false;
-  let mounted = false;
-
-  let closingSoon = [];
-  onMount(async () => {
-    show = true;
-    let response = await callAPIGet('matchsearchoptions');
-    searchcache = response;
-    playerSearch = createFuzzySearch(searchcache.players);
-    eventSearch = createFuzzySearch(searchcache.events);
+  async function searchInit() {
     let location = new URL(window.location);
     let players = JSON.parse(location.searchParams.get('players')) || [];
     let events = JSON.parse(location.searchParams.get('events')) || [];
+    searchConfig.players.selectedPlayers = {};
+    searchConfig.events.selectedEvents = {};
+
+    searchConfig.players.arbitraryPlayers = [];
+    searchConfig.events.arbitraryEvents = [];
     players.forEach((x) => {
       searchConfig.players.selectedPlayers[x] = true;
     });
@@ -117,11 +44,19 @@
       searchConfig.events.selectedEvents[x] = true;
     });
 
+    addEventListener('popstate', (event) => {});
     let i;
     let c = 0;
+    console.log(searchConfig.players.selectedPlayers);
     for (i = 0; 10 - players.length > c; i++) {
-      let player = searchcache.players[i];
+      console.log(searchcache);
+      let player = searchcache.allPlayers[i];
+
+      if (i > searchcache.allPlayers.length) {
+        break;
+      }
       if (player in searchConfig.players.selectedPlayers) {
+        console.log(searchConfig.players.selectedPlayers);
         continue;
       }
       c += 1;
@@ -130,7 +65,11 @@
 
     c = 0;
     for (i = 0; 10 - events.length > c; i++) {
-      let event = searchcache.events[i];
+      let event = searchcache.allEvents[i];
+
+      if (i > searchcache.allEvents.length) {
+        break;
+      }
       if (event in searchConfig.events.selectedEvents) {
         continue;
       }
@@ -144,14 +83,13 @@
       submitSearch();
       showSearch = true;
     }
-    while (!$betMeta) {
+    while (!$betCache) {
       await sleep(1);
     }
 
-    submitSearch();
     let now = new Date().getTime() / 1000;
     let openInter = [];
-    for (const [key, val] of Object.entries($betMeta)) {
+    for (const [key, val] of Object.entries($betCache)) {
       if (val.timeEnded > now) {
         openInter.push([key, val.timeEnded - now]);
       }
@@ -161,28 +99,88 @@
     openInter = openInter.map((x) => x[0]);
     closingSoon = openInter.slice(0, 3);
     console.log(closingSoon);
-  });
-  $: hideClosed, filterMatches();
+  }
+  onMount(async () => {
+    let matches = await callAPIGet('getpinned');
+    console.log(matches);
+    addToBetCache(matches.body.pinned);
+    addToBetCache(matches.body.closingSoon);
+    pinned = matches.body.pinned;
+    soonClosing = matches.body.closingSoon;
+    pinnedCount = Object.keys(pinned).length;
+    show = true;
 
+    searchcache = matches.body;
+    console.log(matches.body.allPlayers);
+    playerSearch = createFuzzySearch(matches.body.allPlayers);
+    eventSearch = createFuzzySearch(matches.body.allEvents);
+
+    addEventListener('popstate', (event) => {
+      searchInit();
+    });
+    searchInit();
+  });
+  let matchesFiltered = {};
+  let hideClosed = true;
+  betCache.subscribe((x) => {
+    if (x != null && x != undefined && x.set == true) {
+      filterMatches();
+    }
+  });
+  function filterMatches() {
+    if ($betCache == undefined || $betCache == null || $betCache.set == false) {
+      return;
+    }
+
+    matchesFiltered = structuredClone($betCache);
+    let nowUnix = Math.floor(Date.now() / 1000);
+
+    if (hideClosed) {
+      Object.entries(matchesFiltered).forEach(([key, val]) => {
+        if (nowUnix > val.timeEnded) {
+          delete matchesFiltered[key];
+        }
+      });
+    }
+
+    console.log(matchesFiltered);
+  }
+  let options = [];
+  let show = false;
+
+  let playerSearch = () => {};
+  let eventSearch = () => {};
+
+  let playersFound = [];
+  let eventsFound = [];
+
+  let showPlayersFound = false;
+  let showEventsFound = false;
+  let mounted = false;
+
+  let closingSoon = [];
+  onMount(async () => {});
+
+  let searchConfigNoAction = {
+    showClosedBets: true,
+    orderMode: 'None',
+    direction: 'Asc',
+    showDirectionMenu: false,
+
+    eventInputBuffer: '',
+    playerInputBuffer: '',
+    showOrderByDropDown: false,
+  };
   let searchConfig = {
-    search: {
-      showOrderByDropDown: false,
-      showClosedBets: true,
-      orderMode: 'None',
-      direction: 'Asc',
-      showDirectionMenu: false,
-    },
     games: {
       cs2: false,
       league: true,
     },
     players: {
-      playerInputBuffer: '',
       selectedPlayers: {},
       arbitraryPlayers: [],
     },
     events: {
-      eventInputBuffer: '',
       selectedEvents: {},
       arbitraryEvents: [],
     },
@@ -190,7 +188,7 @@
   let found = [];
   let filtered = [];
   function idToGems(id) {
-    let amount = $betLocalStore[id] || [];
+    let amount = $betCache[id].gems;
     let total = 0;
     amount.forEach((num) => {
       total += num;
@@ -198,7 +196,7 @@
     return total;
   }
   function idToReturnRate(id) {
-    let amount = $betLocalStore[id] || [];
+    let amount = $betCache[id].gems || { gems: [] };
     if (amount.length == 0) {
       return;
     }
@@ -213,14 +211,15 @@
     return highest;
   }
   function filterFound() {
-    console.log('enter!');
+    console.log($betCache);
     filtered = [];
+
     for (const x of found) {
-      let meta = $betMeta[x];
+      let meta = $betCache[x];
       //TODO: test
       //
       let now = new Date().getTime() / 1000;
-      if (!searchConfig.search.showClosedBets) {
+      if (!searchConfigNoAction.showClosedBets) {
         if (meta.timeEnded > now) {
           filtered.push(x);
         }
@@ -229,20 +228,20 @@
       }
     }
 
-    console.log(searchConfig);
-    switch (searchConfig.search.orderMode) {
+    switch (searchConfigNoAction.orderMode) {
       case 'Gems':
         filtered = filtered.toSorted((a, b) => idToGems(a) - idToGems(b));
         break;
       case 'Time':
-        filtered = filtered.toSorted((a, b) => $betMeta[b].timeEnded - $betMeta[a].timeEnded);
+        filtered = filtered.toSorted((a, b) => $betCache[b].timeEnded - $betCache[a].timeEnded);
         break;
       case 'Return Rate':
         filtered = filtered.toSorted((a, b) => idToReturnRate(a) - idToReturnRate(b));
 
         break;
     }
-    if (searchConfig.search.direction == 'Desc') {
+
+    if (searchConfigNoAction.direction == 'Desc') {
       filtered = filtered.toReversed();
     }
   }
@@ -250,22 +249,18 @@
     let result = [];
     Object.entries(table).forEach(([a, b]) => {
       if (b) {
-        console.log(a);
         result.push(a);
       }
     });
     return result;
   }
   let showSearch = false;
-  function submitSearch() {
-    console.log('meooow~!');
-    if (!mounted || $betMeta == null) {
-      console.log(mounted);
-      console.log($betMeta);
-      console.log('2!');
+
+  async function submitSearch() {
+    if (!mounted || $betCache == null) {
       return;
     }
-    console.log(searchConfig);
+
     let teams = searchConfig.players.arbitraryPlayers;
     let events = searchConfig.events.arbitraryEvents;
     let events2 = getSelectedNames(searchConfig.events.selectedEvents);
@@ -273,67 +268,53 @@
 
     teams = [...teams, ...teams2];
     events = [...events, ...events2];
-    if (!mounted) {
-      return;
-    }
+
     let url = new URL(window.location);
-    url.searchParams.set('players', JSON.stringify(teams));
-    url.searchParams.set('events', JSON.stringify(events));
-    window.history.pushState(null, '', url.toString());
-    console.log(teams);
-    console.log(events);
+    if (
+      url.searchParams.get('events') != JSON.stringify(events) ||
+      url.searchParams.get('players') != JSON.stringify(teams)
+    ) {
+      url.searchParams.set('players', JSON.stringify(teams));
+      url.searchParams.set('events', JSON.stringify(events));
+      window.history.pushState(null, '', url.toString());
+    }
 
     if (teams.length == 0 && events.length == 0) {
       showSearch = false;
       return;
     }
 
-    found = [];
-    Object.entries($betMeta).forEach(([a, b]) => {
-      let playerAdd = false;
-      if (teams.length != 0) {
-        for (const team of teams) {
-          if (b.options.includes(team)) {
-            playerAdd = true;
-            break;
-          }
-        }
-      } else {
-        playerAdd = true;
-      }
-      let eventAdd = false;
-      if (events.length != 0) {
-        for (const event of events) {
-          if ((b.metaData.Event || '') === event) {
-            eventAdd = true;
-            break;
-          }
-        }
-      } else {
-        eventAdd = true;
-      }
-      if (eventAdd && playerAdd) {
-        found.push(a);
-      }
+    console.log(teams);
+    let foundFromApi = await callAPIPost('searchmatches', {
+      players: teams,
+      events: events,
     });
+    console.log(foundFromApi);
+    addToBetCache(foundFromApi.body);
+    found = Object.keys(foundFromApi.body);
     found = found;
     filterFound();
 
     showSearch = true;
-    //callAPIGet()
   }
   function abitraryInputHandler(event, buff, outputObj, objKey) {
+    console.log(outputObj);
     if (event.key == 'Enter') {
-      let cloned = structuredClone(buff);
+      console.log(outputObj[objKey]);
       outputObj[objKey] = [...outputObj[objKey], buff];
+      submitSearch();
+      console.log(outputObj[objKey]);
       return '';
     } else {
       return buff;
     }
   }
-  $: searchConfig, submitSearch(searchConfig);
+  $: searchConfig.events.arbitraryEvents, submitSearch(searchConfig.events.arbitraryEvents);
+  $: searchConfig.events.selectedEvents, submitSearch(searchConfig.events.selectedEvents);
+  $: searchConfig.players.selectedPlayers, submitSearch(searchConfig.players.selectedPlayers);
+  $: searchConfig.players.arbitraryPlayers, submitSearch(searchConfig.players.arbitraryPlayers);
 
-  $: searchConfig.search, filterFound(searchConfig.search);
+  $: searchConfigNoAction, filterFound(searchConfigNoAction);
 </script>
 
 <div id="container">
@@ -351,23 +332,24 @@
               showPlayersFound = false;
             }}
             on:keypress={(e) => {
-              playersFound = playerSearch(searchConfig.players.playerInputBuffer);
-              searchConfig.players.playerInputBuffer = abitraryInputHandler(
+              playersFound = playerSearch(searchConfigNoAction.playerInputBuffer);
+              searchConfigNoAction.playerInputBuffer = abitraryInputHandler(
                 e,
-                searchConfig.players.playerInputBuffer,
+                searchConfigNoAction.playerInputBuffer,
                 searchConfig.players,
                 'arbitraryPlayers',
               );
-              if (searchConfig.players.playerInputBuffer != '') {
+              if (searchConfigNoAction.playerInputBuffer != '') {
                 showPlayersFound = true;
               } else {
+                searchConfig.players.arbitraryPlayers = searchConfig.players.arbitraryPlayers;
                 showPlayersFound = false;
               }
             }}
             on:keyup={(e) => {
-              playersFound = playerSearch(searchConfig.players.playerInputBuffer);
+              playersFound = playerSearch(searchConfigNoAction.playerInputBuffer);
             }}
-            bind:value={searchConfig.players.playerInputBuffer}
+            bind:value={searchConfigNoAction.playerInputBuffer}
             class="arbitrary-input"
             style="width: 100%; padding: 0px; height: 100%"
           />
@@ -377,7 +359,7 @@
               {#each playersFound.slice(0, 1) as p, i}
                 <button
                   on:click={() => {
-                    searchConfig.players.playerInputBuffer = '';
+                    searchConfigNoAction.playerInputBuffer = '';
                     showPlayersFound = false;
                     searchConfig.players.arbitraryPlayers = [
                       ...searchConfig.players.arbitraryPlayers,
@@ -402,15 +384,17 @@
           {/each}
         {/if}
 
-        {#each searchConfig.players.arbitraryPlayers as a, i}
-          <ToggleButton
-            onClick={() => {
-              searchConfig.players.arbitraryPlayers.splice(i, 1);
-              searchConfig.players.arbitraryPlayers = searchConfig.players.arbitraryPlayers;
-            }}
-            toggle={true}>{a}</ToggleButton
-          >
-        {/each}
+        {#key searchConfig.players.arbitraryPlayers}
+          {#each searchConfig.players.arbitraryPlayers as a, i}
+            <ToggleButton
+              onClick={() => {
+                searchConfig.players.arbitraryPlayers.splice(i, 1);
+                searchConfig.players.arbitraryPlayers = searchConfig.players.arbitraryPlayers;
+              }}
+              toggle={true}>{a}</ToggleButton
+            >
+          {/each}
+        {/key}
       </div>
     </ToggleViewButton>
 
@@ -437,23 +421,24 @@
               showEventsFound = false;
             }}
             on:keypress={(e) => {
-              searchConfig.events.eventInputBuffer = abitraryInputHandler(
+              searchConfigNoAction.eventInputBuffer = abitraryInputHandler(
                 e,
-                searchConfig.events.eventInputBuffer,
+                searchConfigNoAction.eventInputBuffer,
                 searchConfig.events,
                 'arbitraryEvents',
               );
-              if (searchConfig.events.eventInputBuffer != '') {
+              if (searchConfigNoAction.eventInputBuffer != '') {
                 showEventsFound = true;
               } else {
+                searchConfig.events.arbitraryEvents = searchConfig.events.arbitraryEvents;
                 showEventsFound = false;
               }
             }}
             on:keyup={(e) => {
-              eventsFound = eventSearch(searchConfig.events.eventInputBuffer);
+              eventsFound = eventSearch(searchConfigNoAction.eventInputBuffer);
               console.log(eventsFound);
             }}
-            bind:value={searchConfig.events.eventInputBuffer}
+            bind:value={searchConfigNoAction.eventInputBuffer}
             class="arbitrary-input"
             style="width: 100%; padding: 0px; height: 100%"
           />
@@ -463,7 +448,7 @@
               {#each eventsFound.slice(0, 3) as p, i}
                 <button
                   on:click={() => {
-                    searchConfig.events.eventInputBuffer = '';
+                    searchConfigNoAction.eventInputBuffer = '';
                     showEventsFound = false;
                     searchConfig.events.arbitraryEvents = [
                       ...searchConfig.events.arbitraryEvents,
@@ -510,38 +495,38 @@
             <h3 style="margin: 1vw; margin-right: auto;">Search Results</h3>
             <div id="search-options">
               <div style="width: 100px">
-                <ToggleButton bind:toggle={searchConfig.search.showClosedBets}
+                <ToggleButton bind:toggle={searchConfigNoAction.showClosedBets}
                   >Show Closed Bets</ToggleButton
                 >
               </div>
               <div style=" display: flex; justify-content: space-between; flex-direction: column;">
                 <ToggleViewButton
                   autoClose={true}
-                  bind:show={searchConfig.search.showOrderByDropDown}
+                  bind:show={searchConfigNoAction.showOrderByDropDown}
                 >
                   <h5 style="margin-top: auto; margin-bottom: auto;" slot="title">Order By</h5>
                   <div id="order-dropdown">
                     <button
                       on:click={() => {
                         console.log('settting');
-                        searchConfig.search.orderMode = 'Time';
+                        searchConfigNoAction.orderMode = 'Time';
                       }}
                       out:fade
-                      in:scale>Time To Close</button
+                      in:scale={{ duration: 100 }}>Time To Close</button
                     >
                     <button
                       on:click={() => {
-                        searchConfig.search.orderMode = 'Gems';
+                        searchConfigNoAction.orderMode = 'Gems';
                       }}
                       out:fade
-                      in:scale>Total Gems</button
+                      in:scale={{ duration: 100 }}>Total Gems</button
                     >
                     <button
                       on:click={() => {
-                        searchConfig.search.orderMode = 'Return Rate';
+                        searchConfigNoAction.orderMode = 'Return Rate';
                       }}
                       out:fade
-                      in:scale>Largest Return Rate</button
+                      in:scale={{ duration: 100 }}>Largest Return Rate</button
                     >
                   </div>
                 </ToggleViewButton>
@@ -551,20 +536,22 @@
               <div style=" display: flex; flex-direction: column;">
                 <ToggleViewButton
                   autoClose={true}
-                  bind:show={searchConfig.search.showDirectionMenu}
+                  bind:show={searchConfigNoAction.showDirectionMenu}
                 >
                   <h5 style="margin-top: auto; margin-bottom: auto;" slot="title">Direction</h5>
                   <div id="order-dropdown">
                     <button
                       on:click={() => {
-                        searchConfig.search.direction = 'Asc';
+                        console.log('!!');
+                        searchConfigNoAction.direction = 'Asc';
                       }}
                       out:fade
                       in:scale>Ascending</button
                     >
                     <button
                       on:click={() => {
-                        searchConfig.search.direction = 'Desc';
+                        console.log('!!');
+                        searchConfigNoAction.direction = 'Desc';
                       }}
                       out:fade
                       in:scale>Descending</button
@@ -585,7 +572,7 @@
 `);
                 }}
               >
-                <MatchSearchResult id={uuid} />
+                <MatchSearchResult bind:id={uuid} />
               </button>
             {/each}
           </div>
@@ -593,8 +580,8 @@
           <div style="width: 95%;">
             <h3 style="margin: 1vw">Featured Bets</h3>
             <div class="mid-break" />
-            <div id="pinned" class={'l' + temporaryTesting.length}>
-              {#each temporaryTesting as temp, i}
+            <div id="pinned" class={'l' + pinnedCount}>
+              {#each Object.keys(pinned) as temp, i}
                 <button
                   in:scale
                   style="all: unset; cursor: grab;"
@@ -626,12 +613,9 @@
         {/if}
       </div>
     </div>
+    <div style="margin-top: 30%"></div>
   </div>
 </div>
-
-{#if $betMeta}
-  <div hidden use:submitSearch></div>
-{/if}
 
 <style>
   #main {

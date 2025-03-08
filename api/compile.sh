@@ -1,2 +1,2 @@
 #!/bin/bash
-nim c --cc:clang -d:regTest --deepcopy:on api
+nim c --cc:clang -d:regTest -d:release --deepcopy:on api

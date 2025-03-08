@@ -2,19 +2,18 @@ import { writable, get } from 'svelte/store';
 export const user = writable({ set: false, userInfo: [] });
 export const scroll = writable({ set: true });
 export const cacheData = writable();
-export const betMeta = writable();
 export const page = writable();
 export const spa = writable(true);
 export const popupStore = writable();
 export const loginSignupStore = writable();
-export const betLocalStore = writable(null);
+export const betCache = writable(null);
+export const bettersCache = writable(null);
 export const tooltip = writable({
   show: false,
   x: 0,
   y: 0,
   label: ""
 })
-
 import { callAPIGet, callAPIPost, logOut, newEventStreamsFetch, setToken } from './consts';
 import { P } from 'flowbite-svelte';
 function tryParse(obj) {
@@ -29,15 +28,11 @@ function tryParse(obj) {
   return payload
 }
 let userCache = localStorage.getItem('cache');
-let localCache = localStorage.getItem('localCache');
-let metaCache = localStorage.getItem('metaCache');
+let betCacheStore = localStorage.getItem('betCache');
 
 let userData = tryParse(userCache)
+let betCacheOnDisk = tryParse((betCacheStore))
 userData["set"] = true
-let local = tryParse(localCache)
-let meta = tryParse(metaCache)
-
-console.log(meta)
 
 if (!userData.userInfo) {
   userData = null;
@@ -80,21 +75,17 @@ else {
 
 }
 
-if (local != null) {
-  betLocalStore.set(local)
-}
-else {
-  betLocalStore.set({})
-}
+betCache.set(betCacheOnDisk)
+betCache.subscribe((x) => {
+  if (x) {
+    localStorage.setItem('betCache', JSON.stringify(x));
+  }
+})
 
-betLocalStore.subscribe(x => {
-  if (x) {
-    localStorage.setItem('localCache', JSON.stringify(x));
-  }
-})
-console.log(meta)
-betMeta.subscribe((x) => {
-  if (x) {
-    localStorage.setItem('metaCache', JSON.stringify(x));
-  }
-})
+export function addToBetCache(data) {
+  let current = get(betCache) || {}
+  Object.entries(data).forEach(([a, b]) => {
+    current[a] = b
+  })
+  betCache.set(current)
+}

@@ -2,69 +2,80 @@
   import { getApiPath, formatImageUrl } from '@app/lib/consts';
   import { onMount } from 'svelte';
   export let id;
-  import { betMeta, betLocalStore } from '@app/lib/store';
+  import { betCache, addToBetCache } from '@app/lib/store';
   import Timer from './Timer.svelte';
   let leftAmount = 0;
   let rightAmount = 0;
   onMount((x) => {
-    if (!$betLocalStore || !id || !(id in $betLocalStore)) {
+    console.log(id in $betCache);
+    if (!$betCache || !id || !(id in $betCache)) {
       return;
     } else {
-      leftAmount = $betLocalStore[id].gems[0] ?? 0;
-      rightAmount = $betLocalStore[id].gems[1] ?? 0;
+      console.log(leftAmount);
+      leftAmount = $betCache[id].gems[0] ?? 0;
+      rightAmount = $betCache[id].gems[1] ?? 0;
     }
   });
 </script>
 
-<div id="container">
-  <h6 style="" id="title">
-    {$betMeta[id].title}
+{#if id in $betCache}
+  <div id="container">
+    <h6 style="" id="title">
+      {$betCache[id].title}
+      <div class="timer">
+        <h6 style="margin:0px">
+          <Timer endString="Betting Closed" endTime={$betCache[id].timeEnded}></Timer>
+        </h6>
+      </div>
+    </h6>
+    {#if $betCache != null && $betCache != null}
+      <div id="content">
+        <div id="names">
+          <div class="name-holder">
+            <p6 class="name left">
+              {$betCache[id].options[0]}
+            </p6>
+          </div>
 
-    <br />
-    <Timer endString="Betting Closed" endTime={$betMeta[id].timeEnded}></Timer>
-  </h6>
-  {#if $betMeta != null && $betLocalStore != null}
-    <div id="content">
-      <div id="names">
-        <div class="name-holder">
-          <p6 class="name left">
-            {$betMeta[id].options[0]}
-          </p6>
+          <div class="name-holder">
+            <p6 class="name right">
+              {$betCache[id].options[1]}
+            </p6>
+          </div>
         </div>
 
-        <div class="name-holder">
-          <p6 class="name right">
-            {$betMeta[id].options[1]}
-          </p6>
+        <div id="amounts">
+          <div class="left amount">
+            <img
+              alt="left img"
+              class="left img"
+              src={formatImageUrl($betCache[id].optionsImages[0])}
+            />
+            <p6 class="left gems">
+              {#if id in $betCache}
+                {$betCache[id].gems[0]}
+              {/if}
+            </p6>
+          </div>
+
+          <div class="right amount">
+            <p6 class="right gems">
+              {#if id in $betCache}
+                {$betCache[id].gems[1]}
+              {/if}
+            </p6>
+
+            <img
+              class="right img"
+              alt="right img"
+              src={formatImageUrl($betCache[id].optionsImages[1])}
+            />
+          </div>
         </div>
       </div>
-      <div id="amounts">
-        <div class="left amount">
-          <img
-            alt="left img"
-            class="left img"
-            src={formatImageUrl($betMeta[id].optionsImages[0])}
-          />
-          <p6 class="left gems">
-            {leftAmount}
-          </p6>
-        </div>
-
-        <div class="right amount">
-          <p6 class="right gems">
-            {rightAmount}
-          </p6>
-
-          <img
-            class="right img"
-            alt="right img"
-            src={formatImageUrl($betMeta[id].optionsImages[1])}
-          />
-        </div>
-      </div>
-    </div>
-  {/if}
-</div>
+    {/if}
+  </div>
+{/if}
 
 <style>
   #container {
@@ -83,7 +94,6 @@
     display: flex;
     flex-direction: column;
     height: 100%;
-    border: 1px solid black;
   }
   img {
     margin-top: auto;
@@ -92,7 +102,6 @@
   }
   #amounts {
     display: flex;
-    padding-bottom: 10px;
     box-sizing: border-box;
     justify-content: space-between;
   }
@@ -109,6 +118,7 @@
     border-bottom: 2px solid blue;
   }
   .amount {
+    margin-top: auto;
     height: fit-content;
     display: flex;
     width: 49%;
@@ -134,7 +144,7 @@
     overflow: hidden;
     height: 100%;
     margin-bottom: auto;
-    margin-top: -auto;
+    margin-top: auto;
     width: 100%;
   }
   .name-holder {
@@ -176,5 +186,15 @@
 
   .img.right {
     padding-right: 5%;
+  }
+  .timer {
+    font-family: monospace;
+    width: 100%;
+    text-align: center;
+  }
+  .timer h6 {
+    font-family: monospace;
+    font-weight: bold;
+    font-size: 9px;
   }
 </style>

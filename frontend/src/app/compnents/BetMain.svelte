@@ -16,14 +16,15 @@
     newEventStreamsFetch,
     callAPIPost,
     useTooltip,
+    callAPIGet,
   } from '@app/lib/consts';
   import {
     loginSignupStore,
-    betMeta,
+    betCache,
     cacheData,
     popupStore,
     user,
-    betLocalStore,
+    addToBetCache,
   } from '@app/lib/store';
   import { onDestroy, onMount } from 'svelte';
   import CheckBox from './constituent/CheckBox.svelte';
@@ -128,7 +129,7 @@
   function getAfterCommission(num) {
     return Math.floor(num * (1 - betData.meta.commissionPercentage / 100));
   }
-  function calculateBetMeta(left, right, metaData) {
+  function updateReturnRate(left, right, metaData) {
     let sum = left + right;
 
     let leftData = (sum / left).toFixed(3);
@@ -172,20 +173,46 @@
   let qLeft = [];
   let qRight = [];
   let unsubscribe = () => {};
-  let unsubscribeUser = () => {};
   let abort = new AbortController();
 
   let id = null;
-  onMount(() => {
+  onMount(async () => {
     const params = new URLSearchParams(window.location.search);
     console.log(params);
     let matchId = params.get('matchid');
     id = matchId;
 
     //TODO: DO SOMETHING :3
+    let matchData = await callAPIGet(`matchbyid?matchid=${matchId}`);
+
+    let cacheData = $betCache;
+    addToBetCache(matchData.body);
+
+    user.subscribe(async (x) => {
+      if (x.set == false) {
+        return;
+      }
+      while (!$betCache) {
+        await sleep(1);
+      }
+
+      console.log($user);
+      let betRowId = $betCache[id].rowId;
+      console.log(betRowId);
+      let currentBets = $user.userInfo.bets.filter((x) => x.matchid == betRowId);
+      if (currentBets.length != 0) {
+        betData.meta.choice = currentBets[0].choiceindex - 1;
+        let totalbet = currentBets.map((x) => x.gemsbet).reduce((acc, x) => acc + x);
+
+        betData.meta.currentBet = totalbet;
+      }
+      console.log(currentBets);
+    });
+
     if (matchId == '') {
       throw 'EEE';
     }
+    document.title = $betCache[id].title;
     void newEventStreamsFetch(
       `/events?matchid=${matchId}`,
       {
@@ -198,11 +225,6 @@
         // console.log(obj);
         switch (obj.pushType) {
           case 'IndividualBet': {
-            let store = $betLocalStore;
-            console.log(store);
-            store[id].gems[obj.bet.choiceIndex - 1] += obj.bet.gemsBet;
-            betLocalStore.set(store);
-
             if (obj.bet.choiceIndex == 1) {
               betData.left.q.push(obj);
             } else {
@@ -215,12 +237,6 @@
             betData.right.gems = obj.localBet.gems[1];
             betData.left.latestBet = obj.localBet.latestBets[0];
             betData.right.latestBet = obj.localBet.latestBets[1];
-
-            let store = $betLocalStore;
-
-            console.log(store);
-            store[id] = obj.localBet;
-            betLocalStore.set(store);
 
             betData.left.topBet = obj.localBet.largestBets[0];
             betData.right.topBet = obj.localBet.largestBets[1];
@@ -236,26 +252,6 @@
 
     // console.log(timeRemaining);
     unsubscribe();
-  });
-  unsubscribeUser = user.subscribe(async (x) => {
-    if (x.set == false) {
-      return;
-    }
-    while (!$betMeta) {
-      await sleep(1);
-    }
-
-    console.log($user);
-    let betRowId = $betMeta[id].rowId;
-    console.log(betRowId);
-    let currentBets = $user.userInfo.bets.filter((x) => x.matchid == betRowId);
-    if (currentBets.length != 0) {
-      betData.meta.choice = currentBets[0].choiceindex - 1;
-      let totalbet = currentBets.map((x) => x.gemsbet).reduce((acc, x) => acc + x);
-
-      betData.meta.currentBet = totalbet;
-    }
-    console.log(currentBets);
   });
 
   async function doTHing(q, showText, sideStr) {
@@ -327,13 +323,13 @@
     let gemsNumber = Number(gems);
     let result;
     if (betMode == 'left') {
-      result = calculateBetMeta(
+      result = updateReturnRate(
         concurrentData.left.gems + gemsNumber,
         concurrentData.right.gems,
         previewData,
       );
     } else if (betMode == 'right') {
-      result = calculateBetMeta(
+      result = updateReturnRate(
         concurrentData.left.gems,
         concurrentData.right.gems + gemsNumber,
         previewData,
@@ -349,7 +345,7 @@
   }
   $: change(checkLeft, 'left');
   $: change(checkRight, 'right');
-  $: calculateBetMeta(betData.left.gems, betData.right.gems, betData);
+  $: updateReturnRate(betData.left.gems, betData.right.gems, betData);
   $: mutatePreviewData(getAfterCommission(betValue), betData, betMode, previewData);
   $: hideDepositModal(showModal);
   let depositModal = false;
@@ -447,7 +443,14 @@
                 showModal = false;
                 showCheck = false;
                 showBetWindow = true;
-                let bet = await callAPIPost(
+                console.log('BLABLAHBALH');
+                console.log({
+                  amount: Number(betValue),
+                  choiceIndex: betData.meta.choice + 1,
+                  matchId: id,
+                  anonymous: anon,
+                });
+                callAPIPost(
                   'bet',
                   {
                     amount: Number(betValue),
@@ -457,7 +460,7 @@
                   },
                   $popupStore,
                 );
-                console.log(bet);
+                console.log('BET DONE');
                 betValue = 0;
               }
             }}
@@ -475,8 +478,8 @@
 
 <div id="test-container">
   <div id="title">
-    {#if id != null && $betMeta != null && id in $betMeta}
-      <h3>{$betMeta[id].title}</h3>
+    {#if id != null && $betCache != null && id in $betCache}
+      <h3>{$betCache[id].title}</h3>
     {/if}
   </div>
   <div id="container">
@@ -484,14 +487,14 @@
       <div class="image-holder left">
         <div style="text-align: left;" class="name-holder">
           <p5 id="name">
-            {#if $betMeta != null && id != null}
-              {$betMeta[id].options[0]}
+            {#if $betCache != null && id != null}
+              {$betCache[id].options[0]}
             {/if}
           </p5>
         </div>
         <div class="img">
-          {#if id != null && $betMeta != null && id in $betMeta}
-            <img alt="mario" src={formatImageUrl($betMeta[id].optionsImages[0])} />
+          {#if id != null && $betCache != null && id in $betCache}
+            <img alt="mario" src={formatImageUrl($betCache[id].optionsImages[0])} />
           {/if}
         </div>
       </div>
@@ -528,14 +531,14 @@
       <div class="image-holder right">
         <div class="name-holder right">
           <p5 style="" id="name">
-            {#if id != null && $betMeta != null && id in $betMeta}
-              {$betMeta[id].options[1]}
+            {#if id != null && $betCache != null && id in $betCache}
+              {$betCache[id].options[1]}
             {/if}
           </p5>
         </div>
         <div class="img right">
-          {#if id != null && $betMeta != null && id in $betMeta}
-            <img alt="mario" src={formatImageUrl($betMeta[id].optionsImages[1])} />
+          {#if id != null && $betCache != null && id in $betCache}
+            <img alt="mario" src={formatImageUrl($betCache[id].optionsImages[1])} />
           {/if}
         </div>
       </div>
@@ -610,8 +613,14 @@
       {/if}
       <div id="timer">
         <p6>
-          {#if id && $betMeta}
-            <Timer endTime={$betMeta[id].timeEnded} />
+          {#if id && $betCache}
+            <Timer
+              onExpire={() => {
+                console.log('HGRE');
+                betData.meta.bettingClosed = true;
+              }}
+              endTime={$betCache[id].timeEnded}
+            />
           {/if}
         </p6>
       </div>
@@ -1190,5 +1199,8 @@
     align-items: center;
     width: 100%;
     gap: 10px;
+  }
+  .img {
+    overflow: hidden;
   }
 </style>

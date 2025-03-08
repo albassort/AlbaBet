@@ -64,8 +64,11 @@ proc assignFromString[T](a : string, b : var T) {.gcsafe.}  =
   when b is float:
     b = parseFloat(a)
   when b is seq:
+    echo "!!"
     let indices = a[1 .. ^2].split(",")
-    b = newSeq[typeof(indices[0])](indices.len)
+    echo "!END!"       
+    b.setLen(1)
+    b = newSeq[typeof(b[0])](indices.len)
     for x in 0 .. indices.high:
       #TODO: MAKE THIS MORE SAFE! 
       when typeof(indices[0]) is string:
@@ -95,8 +98,6 @@ proc convertRow*[T](row: Row) : Option[T] {.gcsafe.}  =
     var generic = new result.T
     var i = 0
     for x,y in fieldPairs(generic[]):
-     # echo (x, row[i], $typeof(y))
-     # echo ("before->", row[i], x, y)
       assignFromString(row[i], y)
       i+=1
     doAssert(i == row.len)

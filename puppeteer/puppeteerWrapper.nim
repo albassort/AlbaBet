@@ -82,15 +82,12 @@ proc requestPuppeteer*(a : Socket, request : PuppeteerRequest) : Result[JsonNode
   let ping = PuppeteerRequest(call: Ping )
   a.send($ping)
   try:
-    echo "1"
     discard a.recvJson(15000)
 
   except CatchableError as e:      
     echo e[]
     return err Dead
 
-  echo "2"
-  echo $request
   a.send($request)
   let t1 = getMonoTime()
   result = 
@@ -121,7 +118,6 @@ proc teamToImage*(dump : PageDump, hltvData : seq[HltvMatch], urls: var HashSet[
       echo "not found:"
       echo url
       continue
-    echo "found: " & url
     let data = dump.responses[url].body 
     let imageFormat = dump.responses[url].headers["content-type"]
     let output = new ImageDataAndType
@@ -134,11 +130,6 @@ proc teamToImage*(dump : PageDump, hltvData : seq[HltvMatch], urls: var HashSet[
  
 when isMainModule:
   echo "!"
-  let socket = newSocket(AF_UNIX,SOCK_SEQPACKET, IPPROTO_IP)
-  connectUnix(socket, "./puppeteer.sock")
-  let db = makeNewDbConn()
-  scrapeLole(db, socket)
-
   #[
   let pageRequest = PuppeteerRequest(call: GoToPage, url :  url)
   let dumpRequest = PuppeteerRequest(call: DumpPage, includeNetwork : true)

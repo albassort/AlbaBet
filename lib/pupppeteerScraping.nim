@@ -44,7 +44,7 @@ proc scrapeHltv*(db : DbConn, socket : Socket) {.gcsafe.} =
       db.exec(insertImage, sum, imageUrlData.data, imageUrlData.format, "players-csgo-small/" & playerName  )
     #we need to also scrape the big imageUrls. We will only do this if we do not have them in the database
 
-    let bigUrlsRetrieved = db.getAllRows(sql"select VanityUrl from meta.imageUrls").map(x=> x[0]).toHashSet()
+    let bigUrlsRetrieved = db.getAllRows(sql"select VanityUrl from meta.images").map(x=> x[0]).toHashSet()
 
     proc formatName(a : string) : string = 
       "players-csgo-big/" & a
@@ -105,7 +105,6 @@ proc scrapeHltv*(db : DbConn, socket : Socket) {.gcsafe.} =
         discard
       let pageDump = requestPuppeteer(socket, dumpRequest).get().to(PageDump)
       let imageUrls = getHltvBigImage(pageDump.html) 
-      echo url
       for (name, imageUrlUrl) in imageUrls:
         if imageUrlUrl in pageDump.responses:
 
@@ -141,7 +140,6 @@ proc searchForUrl(url : string, response : Table[string, PuppeteerResponse]) : O
   if path.len > 1:
     path = pathSplit[0 .. ^2].join("")
   for (key,val) in response.pairs:
-    echo (key,path)
     if key.contains(path):
       return some(val)
 
@@ -168,7 +166,8 @@ proc scrapeLole*(db : DbConn, socket : Socket) {.gcsafe.} =
   var players : HashSet[string]
   var protoClone = protoMatches
   for match in protoMatches: 
-    if match.matchId in matchIds or match.playerLeft == "TBD" or match.playerRight == "TBD":
+    
+    if match.matchId in matchIds or match.playerLeft == "TBD" or match.playerRight == "TBD" or matchIds.toSeq().contains(match.matchId):
       protoClone.excl(match)
       continue
 
@@ -187,7 +186,10 @@ proc scrapeLole*(db : DbConn, socket : Socket) {.gcsafe.} =
   var playerToImage = newTable[string, PuppeteerResponse]()
   var matchesToScrape : Hashset[LOLEProtoMatch]
   db.exec(sql"BEGIN")
+  print players
   for player in players:
+    if player in teamsAlreadyFound:
+      continue
     let lookForPlayer = searchForTeam(socket, player)
     if lookForPlayer.isNone():
       continue                 
@@ -201,7 +203,7 @@ proc scrapeLole*(db : DbConn, socket : Socket) {.gcsafe.} =
     var imageUrl : string
     let allMatches = getGLImgAndUpcoming(teamPageResponse.html, imageUrl)
     var extraPlayers : HashSet[string]
-
+    # GET EXTRA PLAYERS
     for match in allMatches:
       let playerRight = match.playerRight
 
@@ -248,20 +250,27 @@ proc scrapeLole*(db : DbConn, socket : Socket) {.gcsafe.} =
     db.exec(insertImage, sum, data, format, "players-lol-large/" & playerName  )
 
   var playersScraped : HashSet[string]
+  # Now we're getting all of the matches we found originally
   for match in protoMatches:
     for team in @[match.playerLeft, match.playerRight]:
+      # We already scraped them so we should have their ggames
       if team in playersScraped: continue
       playersScraped.incl(team)
       if team notin teamsAlreadyFound:
         echo "THIS SHOULDN'T HAPPEN PLEASE I HOPE I SEE THIS LOLE"
         continue
-
+      if match.matchId notin matchIds.toSeq(): continue
+      if match.matchId in matchIds: continue
+      for x in matchIds:
+        echo x.toOpenArrayByte(0, x.high)
+        echo match.matchId.toOpenArrayByte(0, match.matchId.high)
       let url = teamsAlreadyFound[team]
       let pageRequest = PuppeteerRequest(call: GoToPage, url : url)
       discard requestPuppeteer(socket, pageRequest)
       let teamPageResponse = requestPuppeteer(socket, dumpRequest).get().to(PageDump)
       var image : string
       let allMatches = getGLImgAndUpcoming(teamPageResponse.html, image)
+      print matchIds
       print allMatches
       matchesToScrape.incl(toHashSet allMatches)
 
@@ -271,11 +280,10 @@ proc scrapeLole*(db : DbConn, socket : Socket) {.gcsafe.} =
     "players-lol-large/" & a
 
   for match in matchesToScrape:
-    if match.matchId in matchIdsScraped: continue
+    if match.matchId in matchIdsScraped or match.matchId in matchIds: continue
     matchIdsScraped.incl(match.matchId)
-
     let leftName = match.playerLeft
-    let rightName = match.playerLeft
+    let rightName = match.playerRight
     let matchName = match.tournament
     let title =  &"{leftName} V.S {rightName} at {matchName}"
 

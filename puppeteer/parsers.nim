@@ -107,10 +107,8 @@ proc getHltvWinners*(a : string): Option[string] =
   for team in teams:
 
     let won = team.querySelector("div.won") 
-    echo won
     if not nullCheck won:
       let teamname = team.querySelector(".teamName")
-      echo teamname
       if not nullCheck teamname:
         result = some(teamname.innerText)
 
@@ -176,16 +174,13 @@ proc getGLImgAndUpcoming*(html : string, url : var string) : seq[LOLEProtoMatch]
     let output = new LOLEProtoMatch
     var players : seq[string]
     for found in match.querySelectorAll(playersSearch):
-      echo found
       if found.isNil:
         continue
       players.add($found.childList[0])
     if players.len != 2: 
-      echo "!"
       continue
     
     players.sort()
-    echo players
     let tournament =  match.querySelector(getTournament).getAttr("data-original-title")
     let time = match.querySelector(getTime).getAttr("data-time")
     let timeParsed = parseTime(time, "yyyy-MM-dd' 'HH:mm:ss", utc())
@@ -200,3 +195,31 @@ proc getGLImgAndUpcoming*(html : string, url : var string) : seq[LOLEProtoMatch]
     output[].matchUrl = matchUrl
     output[].tournament = tournament
     result.add(output[])
+
+
+proc getGLWinner*(html : string) : Option[string] =
+  let parsedPre : Document = minidom.parseHtml(newStringStream(html))
+  let parsed = Node(parsedPre)
+  let getResult = "a.btn-default"
+  let winners = "h3.mteamname a"
+  let win = parsed.querySelectorAll(winners).map(x=> $x.childList[0])
+  let matchWin = parsed.querySelector(getResult)
+
+  if matchWin.isNil:
+    return none[string]()
+
+  let inner = $matchWin.childList[0]
+  let split =
+    try:
+      inner.split(" : ").map(x=> parseInt(x))
+    except:
+      return none[string]()
+
+  if split.len != 2:
+    return none[string]()
+  
+  if split[0] > split[1]:
+    return some(win[0])
+  elif split[1] > split[0]:
+    return some(win[1])
+

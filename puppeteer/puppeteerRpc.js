@@ -64,6 +64,7 @@ async function newPage(ip) {
     }
   })
 
+  pages[ip].setDefaultTimeout(5000)
 }
 async function gotoPage(url, id, waitForNetwork = false) {
   pageResponses[id] = {}
@@ -104,6 +105,11 @@ async function parseReqeust(json, id) {
   let response = {}
   let func = json.func;
   let params = json.params
+
+  if (pages[id] == null) {
+    return
+  }
+
   await pages[id].bringToFront()
   let page = pages[id]
 
@@ -224,7 +230,9 @@ server.on('connection', async (socket, bindPath) => {
   let id = structuredClone(idCounter)
   socket.on('end', async () => {
     try {
-      await pages[id].close()
+      if (pages[id] != null) {
+        await pages[id].close()
+      }
     }
     catch {
 
@@ -279,7 +287,16 @@ server.on('connection', async (socket, bindPath) => {
   });
 
   socket.on('error', async () => {
-    await pages[id].close()
+    try {
+      await pages[id].close()
+    }
+    catch (e) {
+
+    }
+    finally {
+      pages[id] = null;
+    }
+
     socket.destroy()
   })
 });

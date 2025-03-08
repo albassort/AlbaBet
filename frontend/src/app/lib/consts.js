@@ -79,6 +79,7 @@ export function logOut() {
 }
 export async function callAPI(endPoint, params = null, showPopup, test = false) {
   let token;
+  console.log("YAY WE DOING")
   let cache = get(cacheData);
   console.log(cache)
   if (cache !== undefined && cache.set == true) {
@@ -116,6 +117,7 @@ export async function callAPI(endPoint, params = null, showPopup, test = false) 
 }
 
 export async function callAPIPost(endPoint, obj, showPopup, test = false) {
+  console.log("post")
   return callAPI(
     endPoint,
     {
@@ -146,6 +148,7 @@ export async function callAPIGet(endPoint, showPopup) {
 
 export async function newEventStreamsFetch(endPoint, options, callback, abort) {
   let cache = get(cacheData);
+
   if (!cache) {
     while (!cache) {
       cache = get(userData);

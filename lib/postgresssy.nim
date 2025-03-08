@@ -84,6 +84,23 @@ type
     commissionPercentage* : float
     isActive* : bool
     metaData* : JsonNode
+  OpenMatches* = object
+    rowId* : int
+    matchId* : string
+    title* : string
+    description* : string
+    timeCreated* : Unix
+    timeToOpen* : Unix
+    isComplete* : bool
+    options* : seq[string]
+    # Base64
+    optionsImages* : seq[string]
+    numOfOptions* : int
+    timeEnded* : Unix
+    commissionPercentage* : float
+    isActive* : bool
+    metaData* : JsonNode
+    gems* : seq[int]
   MatchMetaData* = object
     percentageOfTotal : float
     returnRate : float
@@ -351,6 +368,7 @@ proc insertUserDepositEvent*(db : DbConn, userRowId : int, newAddress, coinType 
 
 
 proc dollarPostgres*[T](a : seq[T]) : string = 
+  #I don't actually know why this works. -- It doesn't work in raw psql, so I think its binding to ? which allows this to function. It works for all types that i've tested, strings and integers. It may not work for some. 
   result = "{"
   result.add(a.join(", "))
   result.add("}")
@@ -538,8 +556,12 @@ proc insertProfile*(db : DbConn, blockName : string, timeStart : DateTime = now(
   #db.exec(insertGeneralProfile)
 
 when isMainModule:
-  discard
+  echo "!"
 #[]
+  let db = makeNewDbConn()
+  let test = @["Really Cool Guy1"]
+  echo db.getAllRows(sql"select * from bets.match where options && ?", dollarPostgres test)
+  discard
   let db = makeNewDbConn()
   let now = int now().utc().toTime().toUnix()
   let matchId = createNewMatch(db, "!#$", "test", @["a","b"], @["!", "!"], 3.0, now+200000).get()

@@ -107,9 +107,33 @@ create table bets.Match (
     Constraint IsOpen Check (TimeToClose > TimeToOpen)
 );
 
-create view bets.OpenMatches as (
-    select * from bets.Match where UTC() BETWEEN TimeToOpen and TimeToCLose
-);
+
+create view bets.openMatches as (SELECT match.*, 
+       (
+         SELECT array_agg(coalesce(sum_gemsbet, 0))
+         FROM (
+           SELECT i, SUM(gemsbet) AS sum_gemsbet
+           FROM generate_series(1, match.NumberOfOptions) AS i
+           LEFT JOIN bets.pots 
+             ON choiceIndex = i AND matchId = match.rowid
+           GROUP BY i order by i
+         ) AS sums
+       ) AS gems
+FROM bets.match where UTC() BETWEEN TimeToOpen and TimeToCLose  and isActive = true);
+
+create view bets.matchData as (SELECT match.*, 
+       (
+         SELECT array_agg(coalesce(sum_gemsbet, 0))
+         FROM (
+           SELECT i, SUM(gemsbet) AS sum_gemsbet
+           FROM generate_series(1, match.NumberOfOptions) AS i
+           LEFT JOIN bets.pots 
+             ON choiceIndex = i AND matchId = match.rowid
+           GROUP BY i order by i
+         ) AS sums
+       ) AS gems
+FROM bets.match;
+
 
 create table bets.Pots(
     RowId SERIAL PRIMARY KEY,
@@ -572,7 +596,6 @@ create table scraping.HltvMatches(
     HltvMatchId int not null,
     CompletionNotified boolean default false  not null
 );
-
 create table scraping.LOLETeamLookup(
     RowId SERIAL PRIMARY KEY,
     Time timestamp not null default UTC(),
@@ -589,12 +612,14 @@ create table scraping.LOlEMatches(
     Time timestamp not null default UTC(),
     MatchId int references bets.Match (RowId) not null unique,
     --Custom: The Short names are summed followed by the UNIX TimeStamp. 
-    LoleMatchId int not null,
+    LoleMatchId text unique not null ,
     CompletionNotified boolean default false  not null,
     GTMatchLink text not null
 );
 
+
 create table Meta.Inquiry(
+
     RowId SERIAL PRIMARY KEY,
     Time Timestamp default UTC() not null,
     UserRowId Integer references private.Users (RowId),

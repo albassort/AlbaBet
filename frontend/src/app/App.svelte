@@ -9,7 +9,6 @@
     scroll,
     cacheData,
     page,
-    betMeta,
     popupStore,
     tooltip,
   } from './lib/store';
@@ -75,10 +74,6 @@
     console.log($user);
     Object.entries(style).forEach((x) => {
       document.documentElement.style.setProperty(`--${x[0]}`, x[1]);
-    });
-    await callAPIGet('getmatches', popup).then((metadata) => {
-      console.log('setting');
-      betMeta.set(metadata.body);
     });
   });
 
@@ -188,9 +183,19 @@
                   </button>
                 </li>
                 <li>
-                  <A href="/ManageGems/">
-                    <p6>Manage Gems</p6>
-                  </A>
+                  <button>
+                    <A href="/ManageGems/">
+                      <p6>Deposit Gems</p6>
+                    </A>
+                  </button>
+                </li>
+
+                <li>
+                  <button>
+                    <A href="/ManageGems/">
+                      <p6>Withdraw Gems </p6>
+                    </A>
+                  </button>
                 </li>
                 <li>
                   <button on:click={logOut}>

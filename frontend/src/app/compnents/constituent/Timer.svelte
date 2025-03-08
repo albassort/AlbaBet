@@ -2,6 +2,7 @@
   import { onDestroy, onMount } from 'svelte';
 
   export let endTime;
+  export let onExpire = () => {};
   export let endString = 'Times Up';
   let timeRemaining = 0;
   let over = true;
@@ -20,13 +21,20 @@
   }
   //honestly, i don't remember how most of this works.
   let timer = () => {};
+  let hoursDisplay;
+  let minutesDisplay;
+  let secondsDisplay;
+  let milisecondsDisplay;
   onMount(() => {
     timer = setInterval(() => {
       timeRemaining = timeUntil(endTime);
 
       if (0 >= timeRemaining) {
         display = endString;
+        clearInterval(timer);
         over = true;
+
+        onExpire();
         return;
       } else {
         over = false;
@@ -36,9 +44,29 @@
       let minutes = Math.floor(minutesSeconds / (60 * 1000));
       let secondsWithMili = (minutesSeconds - minutes * (60 * 1000)) / 1000;
       let seconds = Math.floor(secondsWithMili);
-      let mili = Math.floor((secondsWithMili % 1) * 1000);
+      let mili = Math.floor((secondsWithMili % 1) * 100);
       let miliString = String(mili);
-      display = `${pad(hours, 2)}:${pad(minutes, 2)}:${pad(seconds, 2)}.${pad(miliString, 3)}`;
+
+      let hoursDisplaInter = pad(hours, 2);
+      let minutesDisplayInter = pad(minutes, 2);
+      let secondsDisplayInter = pad(seconds, 2);
+      let milisecondsDisplayInter = pad(miliString, 2);
+      if (hoursDisplay != hoursDisplaInter) {
+        hoursDisplay = hoursDisplaInter;
+      }
+      if (minutesDisplay != minutesDisplayInter) {
+        minutesDisplay = minutesDisplayInter;
+      }
+
+      if (secondsDisplay != secondsDisplayInter) {
+        secondsDisplay = secondsDisplayInter;
+      }
+
+      if (milisecondsDisplay != milisecondsDisplayInter) {
+        milisecondsDisplay = milisecondsDisplayInter;
+      }
+
+      display = `${pad(hours, 2)}:${pad(minutes, 2)}:${pad(seconds, 2)}.${pad(miliString, 2)}`;
     }, 50);
   });
 
@@ -48,4 +76,8 @@
   });
 </script>
 
-{display}
+{#if !over}
+  {hoursDisplay}:{minutesDisplay}:{secondsDisplay}:{milisecondsDisplay}
+{:else}
+  {endString}
+{/if}
