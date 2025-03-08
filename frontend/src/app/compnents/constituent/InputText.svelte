@@ -29,7 +29,7 @@
     flex-direction: column;
 
     border: 2px solid var(--BackTone2);
-    height: 2rem;
+    height: 100%;
     justify-content: center;
     border-radius: 8px;
     border-radius: 8px;
@@ -66,5 +66,10 @@
   }
   #disabled:hover {
     cursor: not-allowed;
+  }
+  input::placeholder {
+    font-size: 1.5em;
+    z-index: 999;
+    position: absolute;
   }
 </style>

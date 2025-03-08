@@ -14,6 +14,8 @@
   import { onMount } from 'svelte';
   import { changePage } from '@app/lib/consts';
   import { Select } from 'flowbite-svelte';
+  import InputText from './constituent/InputText.svelte';
+  import InputBase from './constituent/InputBase.svelte';
 
   let addObject = {
     type: 'add',
@@ -145,15 +147,36 @@
       }
     }
   }
+  function forceNewAddress(newAddresses) {
+    let length = Object.keys($user.userInfo.withdrawaltargets).length;
+    console.log('!');
+    if (length == 0) {
+      newAddress = true;
+    }
+  }
   let newAddress = false;
   $: setWithdrawMode(group, 'group');
   $: setWithdrawMode(individual, 'single');
+  $: forceNewAddress(newAddress);
   let withdrawMode = 'none';
+  let withdrawalTargets = [];
+  user.subscribe((x) => {
+    console.log('!!!!!!');
+    if (x) {
+      let length = Object.keys(x.userInfo.withdrawaltargets).length;
+      withdrawalTargets = x.userInfo.withdrawaltargets;
+      if (length == 0) {
+        console.log('2!!!!!!!!!2');
+        newAddress = true;
+      }
+    }
+  });
 </script>
 
 <div in:fly id="container">
-  <h1>Withdraw Gems</h1>
+  <h4 style="margin: 0px">Withdraw Gems</h4>
 
+  <p6 style="margin: 0px">Convert gems to cryptocurrency</p6>
   <div class="mid-break" />
   <div id="payment-button">
     <button id="BTC-Button">
@@ -162,33 +185,36 @@
   </div>
 
   <div class="mid-break"></div>
-  <div id="withdrawal-options">
-    <div style="width : 100%; height : 100%;">
-      <InputNumber placeholder="Gems to withdraw" min="200" max={numOfGems} bind:value={gemInput} />
+  <div id="withdrawal-options-input">
+    <div class="inner">
+      <InputNumber placeholder="Withdrawal Gems"></InputNumber>
     </div>
-    <div style="width: 90%">
-      {#if newAddress}
-        <div style="display: flex; gap:10px;">
-          <InputTextCriteria placeholder="Withdraw Address" criteria={criteriaAddress} />
-          <div style="width: 50%">
-            <InputTextCriteria placeholder="Name" criteria={criteriaAddress} />
+    <div class="inner">
+      {#if !newAddress}
+        <select>
+          {#if $user.userInfo}
+            {#each Object.entries($user.userInfo.withdrawaltargets) as [key, obj], i}
+              {key}
+            {/each}
+          {/if}
+        </select>
+      {:else}
+        <div class style="display:flex; height: 100%; gap: 20px;">
+          <div style="width: 100%">
+            <InputBase type="text" placeholder="Address" />
+          </div>
+          <div style="width: 30%">
+            <InputBase type="text" placeholder="Name" />
           </div>
         </div>
-      {:else}
-        <select style="width : 100%">
-          <option>test</option>
-        </select>
       {/if}
     </div>
 
-    <div style="width: 20%">
-      {#if newAddress}
-        <CheckBox bind:checked={newAddress} checkBoxLabel="Add New" />
-      {:else}
-        <CheckBox bind:checked={newAddress} checkBoxLabel="Use Old" />
-      {/if}
+    <div style="width: 50%">
+      <CheckBox checkBoxLabel="New Address" bind:checked={newAddress}></CheckBox>
     </div>
   </div>
+
   <div in:fly id="withdrawal-options">
     <CheckBox bind:checked={group} checkBoxLabel="Group Withdrawal" />
     <CheckBox bind:checked={individual} checkBoxLabel="Individual Withdrawal" />
@@ -218,12 +244,12 @@
   <br />
 
   <div class="mid-break" />
-  <div in:fly out:fly>
+  <div style="height: 50px; margin-bottom: 30px;" in:fly out:fly>
     <CheckBox bind:checked={confirmed} checkBoxLabel="Confirm!" />
     <small>By clicking confirm you confirm that this transaction may not be refundable</small>
   </div>
 
-  <button> </button>
+  <button>Submit</button>
 </div>
 
 <style>
@@ -253,49 +279,57 @@
     justify-content: center;
   }
   #container {
-    margin-left: 10px;
-    margin-right: 10px;
-    margin-top: 20px;
+    padding: 20px;
     overflow-y: scroll;
-    height: 75vh;
-    width: 85vw;
-    margin-bottom: 2%;
-  }
-  #input-fields {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    justify-content: space-between;
-    width: 100%;
-    gap: 10vw;
-  }
+    overflow-x: hidden;
 
-  button {
-    border-radius: 8px;
-  }
-
-  p6 {
-    font-size: 1vw;
-  }
-  #withdrawal-options {
-    margin-top: 20px;
+    max-height: 90vh;
+    min-height: 55vh;
+    width: 75vw;
+    color: var(--TextColor);
+    background-color: var(--BackTone0);
     display: flex;
-    gap: 2vw;
-    width: 100%;
+    flex-direction: column;
+    gap: 10px;
+    padding-bottom: 50px;
   }
 
   button {
-    height: 3vw;
     width: 100%;
-    border: 1px solid black;
-    justify-content: center;
-    vertical-align: center;
-    font-size: 1.4vw;
-    background-color: white;
-    color: black;
-    transition: color, background-color, 350ms;
   }
-  button:hover {
-    background-color: black;
-    color: white;
+  #withdrawal-options-input {
+    display: flex;
+    gap: 50px;
+  }
+
+  #withdrawal-options-input * {
+    width: 100%;
+    height: 50px;
+  }
+
+  #withdrawal-options {
+    display: flex;
+    gap: 10px;
+    height: 60px;
+    margin-top: 20px;
+  }
+  .col {
+    padding: 0px;
+    width: 100%;
+    height: 100%;
+    margin: 0px;
+  }
+  .col legend {
+    padding: 0px;
+    margin: 0px;
+    font-size: 15px;
+  }
+  fieldset {
+    border: 10px;
+  }
+  :global(.input-wrapper) {
+    background-color: var(--BackTone1);
+
+    border: 1px solid var(--HighlightTone2);
   }
 </style>

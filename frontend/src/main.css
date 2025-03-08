@@ -73,3 +73,11 @@ input{
   border : 1px solid var(--HighlightTone1);
   color: var(--TextColor)
 }
+*:focus-visible {
+  border: 2px solid blue;
+}
+
+input::placeholder{
+
+  color: var(--PlaceHolderTone)
+}

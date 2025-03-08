@@ -15,7 +15,6 @@
         <CheckOutline />
       </div>
     {/if}
-
     <p4 id="label"><slot /> </p4>
   </div>
 </button>
@@ -49,6 +48,8 @@
     border-radius: 6px;
     border: 0px solid black;
     --p: 100%;
+
+    box-sizing: border-box;
     background-image: linear-gradient(
       to right,
       var(--HighlightTone2),

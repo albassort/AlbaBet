@@ -26,6 +26,7 @@ let styles = {
     SpacerTone: '#051D4A',
     BorderToneDark: '#000000',
     TextColor: '#FFFFFF',
+    PlaceHolderTone: '#BBBBBB',
     GreenTone1: '#00FF00',
   },
 };

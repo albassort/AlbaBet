@@ -158,6 +158,8 @@ create table bets.Pots(
 create table bets.MatchResult(
     RowId SERIAL PRIMARY KEY,
     MatchId int references bets.Match (RowId) not null,
+  --0 = Tie / No Contest, etc, else: the choiceindex
+    Outcome Int not null,
     Time TIMESTAMP not null default UTC(),
     LargestBetter Integer references private.Users (RowId) not null,
     TotalGemsBet decimal not null,
@@ -642,11 +644,25 @@ create table Meta.Inquiry(
 --SELECT AllocateBet(RowId, 1, PRIVATE.RAND(2), PRIVATE.Rand(Floor(gems / 100)))
 --FROM   PRIVATE.userdata
 --WHERE  gems != 0;
-WITH choices AS (
-          SELECT code AS c
-          FROM meta.tromoCodes
-          WHERE userRowId = 1055
-      )
-      SELECT time, sum(gems) over(order by rowid)
-      FROM private.usergembalancechange where MiscCause in (select c from choices)
+SELECT 
+    match.matchid, pots.matchid, ChoiceIndex, outcome, isComplete, sum(gemsbet),
+     CASE 
+        WHEN isComplete THEN 
+        case 
+          when outcome is null then 'ERROR'
+          when outcome = ChoiceIndex then 'WIN'
+          when outcome = 0 then 'REFUND'
+          ELSE 'LOST'
+        end
+        ELSE 'PENDING'
+    END AS output_string 
+  from bets.pots 
+left join bets.match on pots.matchid = match.rowid 
+left join bets.matchResult on pots.matchid = matchResult.matchid
+where userRowId = 1055 group by pots.matchid, ChoiceIndex, outcome, isComplete, match.matchid;
 
+BEGIN;
+ insert into private.UserGemBalanceChange(UserRowId, Gems, MatchWinningRowId, MiscCause) 
+VALUES (select UserRowId, sum(GemsBet), ?, 'Refund' from bets.pots where pots.matchId = ? group by UserRowId)
+
+ROLLBACK;

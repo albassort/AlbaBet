@@ -46,7 +46,6 @@
     justify-content: center;
     vertical-align: middle;
     text-overflow: ellipsis;
-    overflow: scroll;
     text-align: left;
 
     margin-left: 0.2em;

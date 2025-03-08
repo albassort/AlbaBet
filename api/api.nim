@@ -125,12 +125,9 @@ type
     withdrawaltargets : Table[string, WithdrawaltargetsPublic]
     withdrawalEvents : seq[UserWithdrawalEventPublic]
     depositEvents : seq[UserDepositEventPublic]
-    gemsWon : float64
     bets : seq[Pots]
-    betsWon : seq[int]
-    betsPending : seq[int]
+    matchOutcomes : Table[string, (float, string,string)]
     gemChangeOverTime : seq[Option[GemChangeEvent]]
-    winnings : Table[string, int]
     influnecerData : seq[InfluencerData]
     promoCodeData : seq[Option[PromoCodes]]
   GemChangeEvent = object
@@ -861,28 +858,7 @@ proc getUserDataImpl(verifiedUser : User, b : ApiData) : UserDataResponse =
     publicEvents[x] = public[]
     # print publicEvents
     #
-
-  let betsPending = b.db.getAllRows(sql"select coalesce(pots.rowId, -1) from bets.Match join bets.pots on pots.matchId = match.rowid where isComplete = false and userRowId = ?;",
-    verifiedUser.userRowId
-  ).map(x=> parseInt x[0])
-
-  let gemsWon = parseFloat b.db.getRow(
-    sql"select coalesce(sum(gems), 0) from private.usergembalancechange where userRowId = ? and matchWinningRowid is not null;",
-    verifiedUser.userRowId
-  )[0]
-
-  let betsWon = b.db.getAllRows(
-    sql"""
-    SELECT DISTINCT coalesce(bets.matchresult.matchid, -1)
-   FROM   private.usergembalancechange
-          JOIN bets.matchresult
-            ON matchwinningrowid = matchresult.rowid
-   WHERE  matchwinningrowid IS NOT NULL
-          AND userrowid = ?;
-    """, verifiedUser.userRowId
-  ).map(x=> parseInt x[0] )
-
-
+ 
   let allBets = fastRowsTyped[Pots](b.db, sql"""
       select * from bets.pots where userRowId = ? order by TimeCreated asc
     """, verifiedUser.userRowId).toSeq().map(x=>x.get())
@@ -901,11 +877,25 @@ proc getUserDataImpl(verifiedUser : User, b : ApiData) : UserDataResponse =
 
   let gemsWonByMatch = b.db.getAllRows(
     sql"""
-    select gems, matchid from private.usergembalancechange
-    join bets.MatchResult on matchwinningrowid = matchresult.rowid
-    where matchwinningrowid is not null and
-    userRowId = ? """, verifiedUser.userRowId
-  ).map(x=> (parseInt x[0], x[1]) ).keyval(x=> x[1], x=> x[0])
+        select 
+            match.matchid, sum(gemsbet),
+            case 
+                when iscomplete then 
+                case 
+                  when outcome is null then 'error'
+                  when outcome = choiceindex then 'win'
+                  when outcome = 0 then 'refund'
+                  else 'lost'
+                end
+                else 'pending'
+            end as output_string,
+            match.title
+          from bets.pots 
+        left join bets.match on pots.matchid = match.rowid 
+        left join bets.matchresult on pots.matchid = matchresult.matchid
+        where userrowid = 1055 group by pots.matchid, choiceindex, outcome, iscomplete, match.matchid, match.title;
+     """, verifiedUser.userRowId
+  ).keyval(x=> x[0], x=> (parseFloat(x[1]), x[2], x[3]))
 
   let influnecerData = fastRowsTyped[InfluencerData](b.db, sql""" 
             WITH choices
@@ -931,12 +921,9 @@ proc getUserDataImpl(verifiedUser : User, b : ApiData) : UserDataResponse =
   let depositEvents = getDepositEvents(verifiedUser, b)
   var response = new UserDataResponse
   response[].promoCodeData = promocodes
-  response[].winnings = gemsWonByMatch
+  response[].matcHOutcomes = gemsWonByMatch
   response[].gemChangeOverTime = rollingSum
-  response[].gemsWon = gemsWon
   response[].bets = allBets
-  response[].betsWon = betsWon
-  response[].betsPending = betsPending
   response[].withdrawalTargets = publicWithdrawalTargets
   response[].withdrawalEvents = publicEvents
   response[].depositEvents = depositEvents

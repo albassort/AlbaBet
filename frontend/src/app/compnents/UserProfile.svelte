@@ -1,4 +1,5 @@
 <script>
+  import * as echarts from 'echarts';
   import { onMount } from 'svelte';
   import { betCache, user } from '../lib/store';
   import InflunecerData from './constituent/InflunecerData.svelte';
@@ -17,6 +18,67 @@
   let betsLost = [];
   let betsWon = [];
   let betsPending = [];
+  let donutOption = {
+    tooltip: {
+      trigger: 'item',
+      formatter: '{a} <br/>{b}: {c} ({d}%)',
+    },
+    grid: {
+      left: 0,
+      right: 0,
+      bottom: 0,
+      top: 0,
+    },
+    legend: {
+      data: [],
+    },
+    series: [
+      {
+        name: 'Access From',
+        type: 'pie',
+        selectedMode: 'single',
+        label: {
+          position: 'inner',
+          fontSize: 14,
+        },
+        labelLine: {
+          show: false,
+        },
+        data: [
+          { value: 1548, name: 'Search Engine' },
+          { value: 775, name: 'Direct' },
+          { value: 679, name: 'Marketing' },
+        ],
+      },
+    ],
+  };
+  var donut;
+  function getTotalDeposit() {
+    let pending = 0;
+    let won = 0;
+    let lost = 0;
+    let refunded = 0;
+    let result = { pending: 0, refund: 0, won: 0, lost: 0 };
+    Object.keys($user.userInfo.matchOutcomes).forEach((key) => {
+      let obj = $user.userInfo.matchOutcomes[key];
+      console.log(obj);
+      result[obj[1]] += obj[0];
+    });
+    donutOption.series[0].data.length = 0;
+    Object.entries(result).forEach(([key, val]) => {
+      if (val != 0 && key != 'refund') {
+        donutOption.series[0].data.push({
+          value: val,
+          name: key,
+        });
+      }
+    });
+
+    console.log(result);
+    let donutNode = document.getElementById('donut');
+    donut = echarts.init(donutNode);
+    donut.setOption(donutOption);
+  }
 
   let unsub = () => {};
   unsub = user.subscribe((x) => {
@@ -31,114 +93,6 @@
       } catch (e) {}
     }
   });
-
-  var donut;
-  function getTotalDeposit() {
-    if ($user.set == false || !$user.userInfo) {
-      return;
-    }
-    try {
-      console.log($user);
-      let depositEvents = $user.userInfo.depositEvents;
-      let completeDeposits = depositEvents.filter((x) => x.finished == true && x.expired == false);
-      let withdrawals = $user.userInfo.withdrawalEvents;
-      let totals = completeDeposits.map((x) => x.resultGems);
-      totaldeposits = totals.reduce((acc, cur) => acc + cur, 0);
-
-      totalIthdraals = withdrawals.map((x) => x.totalGems).reduce((acc, cur) => acc + cur, 0);
-      totalLost = 0;
-      console.log($user.userInfo.betsPending);
-      $user.userInfo.bets.forEach((x) => {
-        if ($user.userInfo.betsPending.includes(x.rowid)) {
-          console.log('!!!');
-          currentlyBetting += x.gemsbet;
-          betsPending.push(x.rowid);
-        } else if ($user.userInfo.betsWon.includes(x.matchid)) {
-          betsWon.push(x.rowid);
-        } else {
-          console.log(x);
-          totalLost += x.gemsbet;
-          betsLost.push(x.rowid);
-        }
-      });
-
-      if ($user.userInfo.bets.length > 0) {
-        lifetimebets = $user.userInfo.bets.map((x) => x.gemsbet).reduce((a, b) => a + b);
-      }
-
-      donut = bb.generate({
-        data: {
-          columns: [
-            ['Gems Betting', currentlyBetting],
-            ['Gems Won', $user.userInfo.gemsWon],
-            ['Gems Lost', totalLost],
-          ],
-
-          colors: {
-            'Gems Betting': '#0A0AFF',
-            'Gems Won': '#00CF4F',
-            'Gems Lost': '#CF0F0F',
-          },
-          type: 'donut', // for ESM specify as: donut()
-          onclick: function (d, i) {
-            console.log('onclick', d, i);
-          },
-          onover: function (d, i) {
-            console.log('onover', d, i);
-          },
-          onout: function (d, i) {
-            console.log('onout', d, i);
-          },
-        },
-        donut: {
-          title: 'Iris Petal Width',
-        },
-        bindto: '#donutchart',
-      });
-      let changeOverTime = structuredClone(
-        $user.userInfo.gemChangeOverTime.map((x) => x.currentGems),
-      );
-      changeOverTime.unshift('gems');
-
-      let time = structuredClone($user.userInfo.gemChangeOverTime.map((x) => x.time * 1000));
-      time.unshift('x');
-      console.log(changeOverTime);
-      bb.generate({
-        data: {
-          x: 'x',
-          columns: [changeOverTime, time],
-          type: 'line', // for ESM specify as: line()
-        },
-        axis: {
-          x: {
-            min: time[1] - 6000,
-            max: time[time.length - 1] + 6000,
-            type: 'timeseries',
-            tick: {
-              format: '%Y-%m-%d',
-            },
-          },
-        },
-
-        grid: {
-          y: {
-            lines: [
-              {
-                value: time[1],
-                text: 'Label with some bublly background',
-                position: 'middle',
-                axis: 'gems',
-              },
-            ],
-          },
-        },
-        line: {
-          point: ['data1'],
-        },
-        bindto: '#linePoint',
-      });
-    } catch (e) {}
-  }
 
   const show = Object.freeze({
     OVERVIEW: Symbol('OVERVIEW'),
@@ -170,7 +124,7 @@
     }
     return 'ERROR';
   }
-  let shown = show.Influencer;
+  let shown = show.OVERVIEW;
   // for ESM environment, need to import modules as:
   // import bb, {donut} from "billboard.js";
   onMount((x) => {});
@@ -225,7 +179,7 @@
           {/if}
         </div>
         <div id="content">
-          <div use:getTotalDeposit id="donutchart" />
+          <div use:getTotalDeposit id="donut" />
           <div id="top-stats">
             <div>
               <p2>Account Creation Time</p2>
@@ -415,7 +369,7 @@
     justify-content: center;
     align-content: center;
   }
-  #donutchart {
+  #donut {
     justify-self: center;
     width: 35%;
     height: 100%;

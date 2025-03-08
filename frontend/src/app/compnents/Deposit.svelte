@@ -145,7 +145,7 @@
 
 <style>
   * {
-    color: white;
+    color: var(--TextColor);
   }
   #lower {
     background-color: var(--BackTone1) !important;
@@ -204,7 +204,7 @@
     padding: 10px;
     padding-top: 20px;
     max-height: 90vh;
-    width: 85vw;
+    width: 75vw;
     gap: 10px;
     display: block;
     flex-direction: column;

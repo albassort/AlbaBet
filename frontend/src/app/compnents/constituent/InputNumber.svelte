@@ -30,8 +30,8 @@
   }
 </script>
 
-<div class="input-wrapper">
-  <label class={value ? 'label-shown' : ''} for={placeholder}>{placeholder}</label>
+<fieldset class="input-wrapper">
+  <legend class={value ? 'label-shown' : ''}>{placeholder}</legend>
   <input
     on:keypress={(event) => see(event)}
     {min}
@@ -41,34 +41,35 @@
     name={placeholder}
     {placeholder}
   />
-</div>
+</fieldset>
 
 <style>
   .input-wrapper {
     display: flex;
     flex-direction: column;
     border: 1px solid black;
-    width: 100%;
+    width: 90%;
     height: 3rem;
     justify-content: center;
     text-align: left;
     border-radius: 8px;
+    border: 1px solid var(--HighlightTone1);
+    padding-bottom: 0px;
   }
-  .input-wrapper label {
-    margin-left: 0.5rem;
-
+  .input-wrapper legend {
+    margin-left: 0.8em;
+    white-space: nowrap;
     font-size: 0px;
     height: 0%;
     visibility: hidden;
     transition: height, font-size, visibility, 75ms;
     transition: margin-left, 150ms;
   }
-  .input-wrapper label.label-shown {
+  .input-wrapper legend.label-shown {
     font-size: 12px;
-    margin-bottom: 0.3rem;
-    margin-left: 0.5rem;
-    height: 30%;
     visibility: visible;
+    width: fit-content;
+    background-color: transparent;
   }
 
   .input-wrapper input {
@@ -76,5 +77,18 @@
     font-size: 20px;
 
     padding-left: 0.5rem;
+    width: 100%;
+  }
+
+  /* Chrome, Safari, Edge, Opera */
+  input::-webkit-outer-spin-button,
+  input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  /* Firefox */
+  input[type='number'] {
+    -moz-appearance: textfield;
   }
 </style>

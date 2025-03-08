@@ -413,7 +413,7 @@
       let sum = 0;
       let sums = {};
       Object.keys(groupedPromo).forEach((promo) => {
-        console.log(promo);
+        //console.log(promo);
         let sum = 0;
         groupedPromo[promo].forEach((x) => {
           sum += x.sum;
@@ -425,10 +425,10 @@
           sums[code] = sum;
         }
       });
-      console.log(sums);
+      //console.log(sums);
       template.data = Object.entries(sums).map((x) => [Math.floor(x[1]), parseInt(x[0])]);
       barOptions.series.push(template);
-      console.log(template);
+      //console.log(template);
     });
     bar = echarts.init(node);
     bar.setOption(barOptions);
@@ -438,7 +438,7 @@
   });
 
   window.onresize = function () {
-    console.log('resize');
+    //console.log('resize');
     sankeyChart.resize();
     bar.resize();
     stacked.resize();

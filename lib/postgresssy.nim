@@ -324,7 +324,7 @@ proc decryptPassword*(a : User, aesKey : string) : string =
 proc judgeDeposit*(db : DbConn, finished, expired : bool, rowid : int) : Result[int, PortableException] =
     ok parseInt db.getRow(setDepositState, finished, expired, rowid)[0]
 
-proc commitBalanceChange*(db : DbConn, userRowId : int, gems : SomeInteger,
+proc commitBalanceChange*(db : DbConn, userRowId : int, gems : float64 | SomeInteger,
     depositRowId = -1,
     withdrawalRowId = -1, potRowId = -1,
     matchWinningRowId = -1, miscReason = "") : Result[int, PortableException] =
@@ -429,29 +429,30 @@ proc endMatch*(db : DbConn, matchId, winningChoice : int) : Result[int, void] =
     """, matchId):
       let (choice, gems) = x.get()
       totals[choice-1] = gems
-
+  #TODO: make this work for 3 choices or more
+  if totals.any(x=> x==0):
+    return err()
   let total = totals.foldl(a+b)
   let winningTotal = totals[winningChoice-1]
   let winningRatio = int(total) / int winningTotal
-  let portions = fastRowsTyped[(int, uint, uint)](db, sql"""select userRowId, floor(sum(GemsBet)*?), sum(GemsBet) from  bets.pots where MatchId = ? and ChoiceIndex = ? group by userRowId""", winningRatio, matchId, winningChoice).toSeq().map(x=>x.get())
+  let portions = fastRowsTyped[(int, float64, uint)](db, sql"""select userRowId, sum(GemsBet)*?, sum(GemsBet) from  bets.pots where MatchId = ? and ChoiceIndex = ? group by userRowId""", winningRatio, matchId, winningChoice).toSeq().map(x=>x.get())
+  echo portions 
+  if portions.len == 0:
+    return err()
   let topBetter = portions.sorted((x,y)=> cmp(x[2], y[2])).reversed()[0][0]
-  let totalOutput = portions.map(x=> x[1]).foldl(a+b)
-  let skimFromTop = (total-totalOutput)
   db.exec(sql"UPDATE bets.Match SET isComplete = true where rowId = ?", matchId)
 
   let matchResultRowId = parseInt db.getRow(sql"""
       insert into bets.MatchResult(
-      MatchId, LargestBetter, TotalGemsBet, TotalBetters,
+      MatchId, Outcome, LargestBetter, TotalGemsBet, TotalBetters,
       AveragePerBetter, TotalGemsBetByCatagory)
-      Values(?, ?, ?, ?, ?, ?) returning rowId
+      Values(?, ?, ?, ?, ?. ?, ?) returning rowId
     """,
-    matchId, topBetter, total, len(portions), int(total)/len(portions), $totals)[0]
+    matchId, winningChoice, topBetter, total, len(portions), int(total)/len(portions), $totals)[0]
 
   for (userId, winning, originalSum) in portions:
     discard commitBalanceChange(db, int userId, winning, matchWinningRowId = matchResultRowId)
 
-  db.exec(sql"insert into private.HouseProfits(Gems, Reason) Values (?,?)",
-    skimFromTop, "Extra portions from MatchId=" & $matchId)
 
 
   return ok(matchResultRowId)
@@ -555,10 +556,29 @@ proc insertProfile*(db : DbConn, blockName : string, timeStart : DateTime = now(
   echo "!"
   #db.exec(insertGeneralProfile)
 
+
+proc refundBets*(db : DbConn, matchId : int) =
+  let isComplete = db.getRow(sql"select isComplete from bets.match where rowid = ?", matchId)
+  if isComplete.len == 0 or isComplete[0] != "f":
+    echo "returning early"
+    return
+  let resultId = db.getRow(sql"""insert into bets.MatchResult(MatchId, Outcome, LargestBetter, TotalGemsBet, TotalBetters, AveragePerBetter, TotalGemsBetByCatagory) values  (?, 0, 1, 0,0,0,ARRAY[0,0]) returning rowid;""", matchId)[0]
+
+  db.exec(sql"""insert into private.UserGemBalanceChange(UserRowId, Gems, MatchWinningRowId, MiscCause)  
+select UserRowId, sum(GemsBet), ?, 'Refund' from bets.pots where pots.matchId = ? group by UserRowId;""", resultId, matchId)
+ 
+  db.exec(sql"""update bets.Match set isComplete = true where rowId = ? """, matchId)
+ 
+import random
+randomize()
 when isMainModule:
+  let db = makeNewDbConn()
+  let rows = db.getAllRows(sql"select matchId from bets.pots where userRowId = 1055 group by matcHId ").map(x=> parseInt x[0])
+  for i in rows:
+    echo i
+    refundBets(db, i)
   echo "!"
 #[]
-  let db = makeNewDbConn()
   let test = @["Really Cool Guy1"]
   echo db.getAllRows(sql"select * from bets.match where options && ?", dollarPostgres test)
   discard
