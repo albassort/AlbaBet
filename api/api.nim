@@ -901,18 +901,15 @@ proc getUserDataImpl(verifiedUser : User, b : ApiData) : UserDataResponse =
             WITH choices
                 AS (SELECT code AS c
                     FROM   meta.promocodes
-                    WHERE  userrowid = ?)
-            SELECT misccause,
-                  time,
-                  Sum(gems) OVER(ORDER BY usergembalancechange.time),
+                    WHERE  userrowid = 1055)
+            SELECT pots.PromoCode,
+                  pots.TimeCreated,
+                  Sum(GemsBet) OVER(ORDER BY pots.rowid),
                   match.matchid,
                   choiceindex
-            FROM   private.usergembalancechange
-                  JOIN bets.pots
-                    ON referalpotrowid = pots.rowid
-                  join bets.match 
-                    ON pots.matchid = match.rowid
-            WHERE  misccause IN (SELECT c FROM   choices); 
+            FROM  bets.pots 
+            join bets.match on match.rowid = pots.matchId
+            where pots.PromoCode in (select c from choices)
           """, verifiedUser.userRowId).toSeq().map(x=>x.get())
 
   let promoCodes = fastRowsTyped[PromoCodes](b.db, sql"select PromoCodes.timeCreated, PromoCode, CommissionPercent, PromoCodes.IsActive, count(*) from private.Users join Meta.PromoCodes on Code = PromoCode  where PromoCode in (select Code from meta.PromoCodes where userRowId = 1055) group by PromoCode, TimeCreated, CommissionPercent, PromoCodes.isActive;", $verifiedUser.userrowid).toSeq()

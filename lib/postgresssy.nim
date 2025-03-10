@@ -135,15 +135,16 @@ type
     gemsBet*: uint64
     betId* : Option[int]
   Pots* = object
-      rowid*: int64
-      timecreated*: DateTime
-      matchid*: int64
-      userrowid*: int64
-      choiceindex*: int64
-      gemsbet*: float64
-      anonymous*: bool
-      pinned*: bool
-      pinnedlength*: int64
+    rowid*: int64
+    timecreated*: DateTime
+    matchid*: int64
+    userrowid*: int64
+    choiceindex*: int64
+    gemsbet*: float64
+    anonymous*: bool
+    pinned*: bool
+    pinnedlength*: int64
+    PromoCode* : string
 template formPortableException() : PortableException =
   let e = getCurrentException()
   let msg = getCurrentExceptionMsg()
@@ -393,34 +394,79 @@ proc generateRandomBets*(db : DbConn, MatchId,  choiceIndexLength : uint) =
   db.exec(generateRandomBetsPrepared, MatchId, choiceIndexLength)
 
 proc allocateBet*(db : DbConn, userId, matchId, choiceIndex : int, gems : uint, anonymous : bool = false) : Result[int, DbExceptions] =
-  let enumResult = parseInt db.getRow(allocateBetPrepared, userId, matchId, choiceIndex, gems, anonymous)[0]
 
-  case enumResult
-    of -1:
+  let userGems = db.getRow(sql"select gems from private.UserData where rowid = ?", userId) 
+
+  if userGems.len == 0 or userGems[0] == "":
+    return err UserNotFound
+  let totalgems = parseFloat(userGems[0])
+
+  if float(gems) > totalgems:
+    return err InsufficientFunds
+  
+  let alreadBet = db.getRow(sql"select choiceIndex from bets.pots where userRowId = ? and matchId = ?", userId, choiceIndex)
+
+  if alreadBet.len != 0 and alreadBet[0] != "" and (parseInt alreadBet[0]) != choiceIndex:
+    return err InvalidChoice
+
+  let user = getRowTyped[User](db, sql"select * from private.users where rowid = ?", userId)
+  if user.isNone():
       return err UserNotFound
-    of -2:
-      return err InsufficientFunds
-    of -3:
-      return err InvalidChoice
-    of -4:
-      return err InvalidMatch
-    of -5:
-      return err UnkownError
+  let userGot = user.get()
+
+  let promoCode =
+    if userGot.promoCode.isNone():
+      ""
     else:
-      if enumResult >=   1:
-        return ok(enumResult)
-      else:
-        return err UnkownError
+      userGot.promoCode.get()
+
+  let match = getRowTyped[Match](db, sql"select * from bets.match where rowid = ?", matchId)
+
+  if match.isNone():
+    return err InvalidMatch
+
+  let commission = match.get().commissionPercentage
+
+  
+  let potRowId = db.getRow(sql""" 
+    INSERT INTO bets.pots (matchid, userrowid, choiceIndex, gemsbet, anonymous, promocode) VALUES
+    (?,?,?,?,?,NULLIF(?, '')) returning rowid
+  """, matchId, userId, choiceIndex, gems, anonymous, promoCode)[0]
+  echo potRowId
+
+  db.exec(sql""" 
+  insert into  private.UserGemBalanceChange (UserRowId, Gems, PotRowId, Taxed, GemsSpentInternally, GemsTaxed) Values (?,?*-1,?,?,?,?)
+  """, userId, gems, potRowId, true, (float gems)*(1.0-commission/100), (float gems)*(commission/100))
+
+  return ok parseInt potRowId
 
 proc allocatePreBet*(db : DbConn, a : DepositPreBet) : Result[int, DbExceptions] =
   result = allocateBet(db, a.userRowId, a.matchId, a.choiceIndex, a.gemsBet)
   if result.isOK():
     db.exec(sql"UPDATE bets.DEPOSITPREBET SET BetId = ? where RowId = ?", result.get(), a.rowid)
 
+proc refundBet*(db : DbConn, matchId : int) : int =
+  let isComplete = db.getRow(sql"select isComplete from bets.match where rowid = ?", matchId)
+  if isComplete.len == 0 or isComplete[0] != "f":
+    echo "returning early"
+    return
+
+  let resultId = db.getRow(sql"""insert into bets.MatchResult(MatchId, Outcome, LargestBetter, TotalGemsBet, TotalBetters, AveragePerBetter, TotalGemsBetByCatagory) values  (?, 0, 1, 0,0,0,ARRAY[0,0]) returning rowid;""", matchId)[0]
+
+  db.exec(sql"""
+    insert into private.UserGemBalanceChange(Gems, UserRowId, MatchWinningRowId, MiscCause)
+  select Gems*-1, pots.UserRowId, ?, 'refund' from private.UserGemBalanceChange join bets.pots on pots.rowId = potRowId where matchId = ?
+""", resultId, matchId)
+ 
+  db.exec(sql"""update bets.Match set isComplete = true where rowId = ? """, matchId)
+  
+  return parseInt resultId
+
 proc endMatch*(db : DbConn, matchId, winningChoice : int) : Result[int, void] =
   let matchData = getRowTyped[Match](db, sql"select * from bets.Match where rowId = ?", matchId).get()
   if matchData.isComplete:
     #match already judged
+    echo "ALREADY DONE"
     return err()
 
   var totals = newSeq[uint](matchData.numOfOptions)
@@ -430,32 +476,40 @@ proc endMatch*(db : DbConn, matchId, winningChoice : int) : Result[int, void] =
       let (choice, gems) = x.get()
       totals[choice-1] = gems
   #TODO: make this work for 3 choices or more
-  if totals.any(x=> x==0):
-    return err()
+  if totals.any(x=> x==0) or winningChoice == 0:
+    let refund = refundBet(db, matchId)
+    echo "Refunded"
+    return ok(refund) 
+
   let total = totals.foldl(a+b)
   let winningTotal = totals[winningChoice-1]
   let winningRatio = int(total) / int winningTotal
   let portions = fastRowsTyped[(int, float64, uint)](db, sql"""select userRowId, sum(GemsBet)*?, sum(GemsBet) from  bets.pots where MatchId = ? and ChoiceIndex = ? group by userRowId""", winningRatio, matchId, winningChoice).toSeq().map(x=>x.get())
   echo portions 
   if portions.len == 0:
+    echo "no winnings..."
     return err()
   let topBetter = portions.sorted((x,y)=> cmp(x[2], y[2])).reversed()[0][0]
+
+  db.exec(sql"BEGIN")
   db.exec(sql"UPDATE bets.Match SET isComplete = true where rowId = ?", matchId)
 
   let matchResultRowId = parseInt db.getRow(sql"""
-      insert into bets.MatchResult(
-      MatchId, Outcome, LargestBetter, TotalGemsBet, TotalBetters,
-      AveragePerBetter, TotalGemsBetByCatagory)
-      Values(?, ?, ?, ?, ?. ?, ?) returning rowId
+    insert into bets.MatchResult(
+    MatchId, Outcome, LargestBetter, TotalGemsBet, TotalBetters,
+    AveragePerBetter, TotalGemsBetByCatagory)
+    Values(?, ?, ?, ?, ?, ?, ?) returning rowId
     """,
     matchId, winningChoice, topBetter, total, len(portions), int(total)/len(portions), $totals)[0]
 
   for (userId, winning, originalSum) in portions:
-    discard commitBalanceChange(db, int userId, winning, matchWinningRowId = matchResultRowId)
+    discard commitBalanceChange(db, int userId, winning, matchWinningRowId = matchResultRowId) 
 
+  echo db.getRow(sql"select TaxResults(?);", matchId)
 
-
+  db.exec(sql"rollback;")
   return ok(matchResultRowId)
+
 
 proc insertPasswordAttempt*(db : DbConn, ip, username, password, saltiv, email : string, headers : Table[string, string]) : Option[int] =
   try:
@@ -557,18 +611,7 @@ proc insertProfile*(db : DbConn, blockName : string, timeStart : DateTime = now(
   #db.exec(insertGeneralProfile)
 
 
-proc refundBets*(db : DbConn, matchId : int) =
-  let isComplete = db.getRow(sql"select isComplete from bets.match where rowid = ?", matchId)
-  if isComplete.len == 0 or isComplete[0] != "f":
-    echo "returning early"
-    return
-  let resultId = db.getRow(sql"""insert into bets.MatchResult(MatchId, Outcome, LargestBetter, TotalGemsBet, TotalBetters, AveragePerBetter, TotalGemsBetByCatagory) values  (?, 0, 1, 0,0,0,ARRAY[0,0]) returning rowid;""", matchId)[0]
 
-  db.exec(sql"""insert into private.UserGemBalanceChange(UserRowId, Gems, MatchWinningRowId, MiscCause)  
-select UserRowId, sum(GemsBet), ?, 'Refund' from bets.pots where pots.matchId = ? group by UserRowId;""", resultId, matchId)
- 
-  db.exec(sql"""update bets.Match set isComplete = true where rowId = ? """, matchId)
- 
 import random
 randomize()
 when isMainModule:
@@ -576,7 +619,7 @@ when isMainModule:
   let rows = db.getAllRows(sql"select matchId from bets.pots where userRowId = 1055 group by matcHId ").map(x=> parseInt x[0])
   for i in rows:
     echo i
-    refundBets(db, i)
+    echo endMatch(db, 1707  , 1)
   echo "!"
 #[]
   let test = @["Really Cool Guy1"]

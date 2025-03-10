@@ -1,6 +1,6 @@
 <script>
-  import { sleep } from '@app/lib/consts';
-  import { betCache, cacheData } from '@app/lib/store';
+  import { callAPIGet, sleep } from '@app/lib/consts';
+  import { addToBetCache, betCache, cacheData } from '@app/lib/store';
   import { onMount } from 'svelte';
 
   import * as echarts from 'echarts';
@@ -271,7 +271,11 @@
     let map3 = [];
     let labels = new Set();
     Object.entries(output).forEach(([x, y]) => {
-      y.forEach((z) => {
+      y.forEach(async (z) => {
+        if (!(x in $betCache)) {
+          let matchData = await callAPIGet(`matchbyid?matchid=${x}`);
+          addToBetCache(matchData.body);
+        }
         let team = $betCache[x].options[z.choiceIndex - 1];
         let value = z.sum;
         let object = {
@@ -297,12 +301,18 @@
       let byPromo = Object.groupBy(y, (val) => {
         return val.code;
       }); //onsole.log(byPromo);
-      Object.entries(byPromo).forEach(([code, matches]) => {
+      Object.entries(byPromo).forEach(async ([code, matches]) => {
         // console.log(matches);
         let sum = 0;
         matches?.forEach((x) => {
           sum += x.sum;
         });
+
+        if (!(x in $betCache)) {
+          let matchData = await callAPIGet(`matchbyid?matchid=${x}`);
+          addToBetCache(matchData.body);
+        }
+
         let object = {
           target: code,
           source: $betCache[x].title.split(' at ')[0],
@@ -391,7 +401,8 @@
     let groupedMatch = Object.groupBy(influnecerData, (val) => {
       return val.matchId;
     });
-    Object.keys(groupedMatch).forEach((matchId) => {
+    console.log(groupedMatch);
+    Object.keys(groupedMatch).forEach(async (matchId) => {
       let template = {
         name: 'Affiliate Ad',
         type: 'bar',
@@ -403,6 +414,11 @@
           focus: 'series',
         },
       };
+      console.log(matchId);
+      if (!(matchId in $betCache)) {
+        let matchData = await callAPIGet(`matchbyid?matchid=${matchId}`);
+        addToBetCache(matchData.body);
+      }
 
       let matches = groupedMatch[matchId];
       let match = $betCache[matchId];
@@ -524,7 +540,7 @@
           <tr>
             <td>{keyval.code}</td>
             <td>{keyval.numOfUsers}</td>
-            <td>{promoTotals[keyval.code]}</td>
+            <td>{promoTotals[keyval.code] || 0}</td>
             <td>{keyval.isActive}</td>
             <td>{keyval.time}</td>
           </tr>

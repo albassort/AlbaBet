@@ -10,14 +10,6 @@
   import DepositTable from './DepositTable.svelte';
   import TableContainer from './constituent/TableContainer.svelte';
   import { callAPIPost } from '@app/lib/consts';
-  let currentlyBetting = 0;
-  let totalIthdraals;
-  let lifetimebets;
-  let totaldeposits;
-  let totalLost;
-  let betsLost = [];
-  let betsWon = [];
-  let betsPending = [];
   let donutOption = {
     tooltip: {
       trigger: 'item',
@@ -53,11 +45,12 @@
     ],
   };
   var donut;
+
+  let totalLost = 0;
+  let totalWon = 0;
+  let totalInBets = 0;
+  let lifetimeBets = 0;
   function getTotalDeposit() {
-    let pending = 0;
-    let won = 0;
-    let lost = 0;
-    let refunded = 0;
     let result = { pending: 0, refund: 0, won: 0, lost: 0 };
     Object.keys($user.userInfo.matchOutcomes).forEach((key) => {
       let obj = $user.userInfo.matchOutcomes[key];
@@ -78,6 +71,11 @@
     let donutNode = document.getElementById('donut');
     donut = echarts.init(donutNode);
     donut.setOption(donutOption);
+
+    totalLost = result.lost;
+    totalWon = result.won;
+    totalInBets = result.pending;
+    lifetimeBets = totalWon + totalLost + totalInBets;
   }
 
   let unsub = () => {};
@@ -196,28 +194,26 @@
             </div>
             <div>
               <p2>Lifetime bets</p2>
-              <p3> {lifetimebets || 0} </p3>
+              <p3>{lifetimeBets} </p3>
             </div>
             <div>
               <p2>Total withdrawals</p2>
-              <p3> {totalIthdraals} </p3>
+              <p3> </p3>
             </div>
 
             <div>
               <p2>Total Deposits</p2>
-              <p3> {totaldeposits} </p3>
+              <p3> </p3>
             </div>
             <div>
               <p2>Total Won From Bets</p2>
               <p3 id="won">
-                {#if $user}
-                  {$user.userInfo.gemsWon}
-                {/if}
+                {totalWon}
               </p3>
             </div>
             <div>
               <p2>Currently in bets</p2>
-              <p3 id="betting">{currentlyBetting}</p3>
+              <p3 id="betting">{totalInBets}</p3>
             </div>
 
             <div>

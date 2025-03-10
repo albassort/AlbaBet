@@ -22,11 +22,11 @@ import pretty
 randomize()
 
 let db = db_postgres.open("/run/postgresql", "new_user", "password", "qbet")
-var accounts : seq[(int, int, string)]
+var accounts : seq[(int, float, string)]
 var passwords : seq[string]
 let numOfUsers = 10
 var match : int
-var promoCode = "Testing"
+var promoCodes : seq[string]
 proc createHexStr() : string =
   var a: array[6, byte]
   discard randomBytes(a)
@@ -35,17 +35,13 @@ proc createHexStr() : string =
 
 suite "InfluencerTest":
   test "Creating Promo Code":
-    discard 
-    #promoCode =  createHexStr()
-    #echo promoCode
-    #db.exec(sql"insert into meta.PromoCodes(Code, CommissionPercent, UserRowId) VALUES(?, 50.0, 1055)", promoCode)
+    promoCodes = db.getAllRows(sql"select Code from meta.PromoCodes where userrowid = ?", 1055).map(x=> x[0])
   test "Adding promocode":
-    accounts = fastRowsTyped[(int, int, string)](db, sql"""
+    accounts = fastRowsTyped[(int, float64, string)](db, sql"""
         select  rowid, gems, PromoCode from private.UserData order by Gems desc limit 10
     """).toSeq().map(x=> x.get())
     for (id, gems, code) in accounts:
-      echo promocode
-      db.exec(sql"Update private.Users set PromoCode = ? where rowid = ?", promoCode, id)
+      db.exec(sql"Update private.Users set PromoCode = ? where rowid = ?", promoCodes[rand(0 .. promoCodes.high)], id)
   test "Betting":
     let randomMatch = parseInt db.getRow(sql"select RowId from bets.OpenMatches order by RANDOM()")[0]
     match = randomMatch

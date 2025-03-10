@@ -168,6 +168,7 @@ proc createDepositInteraction*(
           return err InvalidCryptoAddress
         let newAddress = address.resultObject.getStr()
         var preBet = -1
+        echo "!!!"
         if depositPreBet.isSome():
           let validPreBet = depositPreBet.get()
           if 0 == validPreBet.matchId or 0 == validPreBet.choiceIndex:
@@ -175,8 +176,9 @@ proc createDepositInteraction*(
           if not validateBet(db, user.userRowId, validPreBet.matchId, validPreBet.choiceIndex):
             return err InvalidPreBet
           preBet = insertPreBet(db, int validPreBet.matchId, user.userRowid, int validPreBet.choiceIndex,  gems)
-
+        echo "!!!#"
         let insert = insertUserDepositEvent(db, user.userRowId, newAddress, "BTC", currentPrice, totalBtc, int(gems), preBet)
+        echo "!!!!2"
         return ok Deposit(address : newAddress, amount : totalBtc)
 
 proc formatDiscordString*[T](header : string, json : JsonNode | string | T) : string =

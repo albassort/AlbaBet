@@ -98,6 +98,7 @@ suite "Database":
   test "Deposit Tests":
     db.exec(sql"delete from private.UserDepositEvent where Finished = false")
     for x in 0 .. accounts.high:
+        echo x
         let account = accounts[x]
         let deposit = createDepositInteraction(clients, db, BTC, account, uint64(gems)).get()
 

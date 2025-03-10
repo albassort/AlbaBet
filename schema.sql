@@ -145,6 +145,7 @@ create table bets.Pots(
     Anonymous bool default false not null,
     Pinned bool default false not null,
     PinnedLength int default 0 not null,
+    PromoCode varchar(16),
     CONSTRAINT PositiveGems Check (
         GemsBet >= 1
     ),
@@ -167,7 +168,6 @@ create table bets.MatchResult(
     AveragePerBetter decimal not null,
     TotalGemsBetByCatagory decimal[] not null
 );
-
 create table bets.DepositPreBet(
     --  This is a mirror table for bets.pots
     --  It is seperate because it is critical that pre-bets do not get wrapped into
@@ -373,6 +373,7 @@ CREATE VIEW private.TransactionAggregate AS (
         JOIN private.transactiondata AS td ON td.rowid = transactionid
         JOIN private.Users AS users ON users.rowId = we.userRowId
 );
+
 create table private.UserGemBalanceChange (
     RowId SERIAL PRIMARY KEY,
     Time TIMESTAMP not null default UTC(),
@@ -382,7 +383,8 @@ create table private.UserGemBalanceChange (
     depositRowId Integer references private.UserDepositEvent (RowId),
     WithdrawalRowId Integer references private.UserWithdrawalEvent (RowId),
     PotRowId Integer references bets.Pots (RowId),
-    ReferalPotRowId Integer references bets.Pots (RowId),
+    ReferalMatchId Integer references bets.match (rowid),
+    --FOREIGN KEYS FOR POTS.ROWID
     MatchWinningRowId Integer references bets.MatchResult (RowId),
     MiscCause text,
 
@@ -391,17 +393,18 @@ create table private.UserGemBalanceChange (
     GemsSpentInternally decimal,
     -- E.g 3, 3% commission
     GemsTaxed decimal,
+    Refunded boolean default false not null,
     CONSTRAINT CheckTaxFields Check (
         (Taxed = false and GemsSpentInternally is NULL and GemsTaxed is NULL ) or
         (Taxed = true and GemsSpentInternally is not NULL and GemsTaxed is not NULL)
     )
 );
 
-
 create table private.HouseProfits (
     RowId SERIAL PRIMARY KEY,
     Gems decimal not null,
     BalanceChangeId Integer references private.UserGemBalanceChange (RowId),
+    MatchId Integer references bets.match (RowId),
     Time TIMESTAMP not null default UTC(),
     Reason text
 );
@@ -437,153 +440,45 @@ create table private.IdVerificationJudgements(
     IsValid bool not null
 );
 
-CREATE OR REPLACE FUNCTION AllocateBet
-(TargetUserRowId int,
-MatchRowId int,
-TargetChoiceIndex int,
-GemsChange decimal,
-Anonymous bool)
+CREATE OR REPLACE FUNCTION TaxResults(MatchRowId int)
 RETURNS integer AS
 $$
 DECLARE
-    UserGems integer;
-    OccupiedChoiceIndex int;
-    CommissionPercentage decimal;
-    houseGems decimal;
-    submissionGems decimal;
-    PotRowId int;
-    BalanceChangeId int;
-    UserPromoCode varchar(16);
-    Promo RECORD;
-    PromoGems decimal;
+    userFound RECORD;
+    rec RECORD;
 BEGIN
-    select Gems INTO UserGems from private.UserData where rowId = TargetUserRowId;
-    select PromoCode INTO UserPromoCode from private.UserData where rowId = TargetUserRowId;
-
-    IF UserGems IS NULL THEN
-        RAISE NOTICE 'No user found with TargetUserRowId %', TargetUserRowId;
-        return -1;
-    END IF;
-
-    IF GemsChange > UserGems THEN
-         RAISE NOTICE 'Insufficient Funds %', GemsChange;
-         return -2;
-     END IF;
-
-    select ChoiceIndex into OccupiedChoiceIndex from bets.Pots where MatchId = MatchRowId and UserRowId = TargetUserRowId;
-
-    IF OccupiedChoiceIndex != TargetChoiceIndex and OccupiedChoiceIndex is not null THEN
-        RAISE NOTICE 'Wrong Choice %, UserId = %', GemsChange, TargetUserRowId;
-        return -3;
-    END IF;
-
-    SELECT ( commissionpercent / 100)
-    INTO   commissionpercentage
-    FROM   bets.OpenMatches
-    WHERE  rowid = matchrowid
-            AND iscomplete = false;
-
-    IF commissionpercentage is NULL THEN
-        RAISE NOTICE 'MatchInvalid %', GemsChange;
-        return -4;
-    END IF;
-
-    houseGems := CEIL(commissionpercentage*GemsChange);
-    submissionGems := GemsChange-houseGems;
-
-    IF UserPromoCode IS NOT NULL THEN
-
-        raise notice 'PROMOCODE NOT NULL: %', UserPromoCode;
-        select * into Promo from meta.PromoCodes where PromoCodes.Code = UserPromoCode;
-
-        --TOOD: NULLCHHECK THIS!!!!!
-        --
-        PromoGems := (Promo.CommissionPercent/100)*houseGems;
-        houseGems :=  houseGems-PromoGems;
-    END IF;
-
-    raise notice 'houseGems: %', houseGems;
-    raise notice 'submissionGems: %', submissionGems;
-
-    raise notice 'promoGems: %', PromoGems;
-
-    INSERT INTO bets.pots
-                (matchid,
-                userrowid,
-                choiceindex,
-                gemsbet,
-                anonymous)
-    VALUES     (matchrowid,
-                targetuserrowid,
-                targetchoiceindex,
-                submissiongems,
-                anonymous)
-    returning rowid INTO potrowid;
-
-    INSERT INTO private.usergembalancechange
-                (userrowid,
-                 gems,
-                 potrowid,
-                 Taxed,
-                 GemsSpentInternally,
-                 Gemstaxed
-                 )
-
-    VALUES     (TargetUserRowId,
-                gemschange*-1,
-                potrowid,
-                true,
-                submissiongems,
-                houseGems
-                )
-                returning rowId into BalanceChangeId;
-
-
-    IF UserPromoCode IS NOT NULL THEN
-        INSERT INTO private.usergembalancechange
-                        (userrowid,
-                        gems,
-                        ReferalPotRowId,
-                        Taxed,
-                        MiscCause
-                        )
-
-            VALUES     (Promo.UserRowid,
-                        PromoGems,
-                        potrowid,
-                        false,
-                      UserPromoCode
-                        )
-                        returning rowId into BalanceChangeId;
-
-    END IF;
-    insert into private.HouseProfits(Gems, BalanceChangeId) Values(houseGems, BalanceChangeId);
-    return potrowid;
-EXCEPTION
-    WHEN OTHERS THEN
-        RAISE NOTICE 'SQLERRM = %, SQLSTATE = %',
-        SQLERRM, SQLSTATE;
-        return -5;
+  for rec in 
+    select pots.userRowId, pots.promocode, pots.matchid, pots.rowid, 
+      promocodes.userRowId as PromoUser,
+      case
+        when pots.PromoCode is null then GemsTaxed
+        else  GemsTaxed*(1-(PromoCodes.CommissionPercent/100))
+      end as HouseAmount,
+      case
+        when pots.PromoCode is null then null
+        else  GemsTaxed*((PromoCodes.CommissionPercent/100)) 
+      end as PromoAmount
+      from private.UserGemBalanceChange join bets.pots on potrowid = pots.rowid 
+      join bets.match on match.rowid = pots.matchid 
+      left join meta.PromoCodes on PromoCodes.code = pots.PromoCode
+      where UserGemBalanceChange.potrowid is not null and pots.matchid = 1019 
+    LOOP
+      RAISE NOTICE 'Value: %', rec.HouseAmount;                                                 
+      insert into private.HouseProfits(gems, MatchId) Values(rec.HouseAmount, rec.MatcHid);
+      IF rec.PromoAmount is not null THEN
+        
+        insert into private.usergembalancechange(Gems, ReferalMatchId, UserRowId, miscCause)
+        Values(rec.PromoAmount, rec.Matchid, rec.Promouser, rec.PromoCode);
+      end IF;
+    end LOOP;
+  return 0;
 END;
 $$ LANGUAGE plpgsql;
-
-
-CREATE OR REPLACE FUNCTION PreventMultiSideBetting()
-RETURNS TRIGGER AS $$
-BEGIN
-    -- Check if the bet already exists in the table
-    IF EXISTS (select ChoiceIndex from bets.Pots where MatcHid = new.MatchId and new.UserRowid = UserRowId
-                and ChoiceIndex != new.ChoiceIndex
-        ) THEN
-        RAISE EXCEPTION 'You cannot bet on both sides, %', NEW.choiceindex;
-    END IF;
-    RETURN NEW;
-END;
-$$ LANGUAGE plpgsql;
+ 
 
 CREATE TRIGGER PreventMultiSideBettingTrigger
 BEFORE INSERT ON bets.Pots
-FOR EACH ROW EXECUTE FUNCTION PreventMultiSideBetting();
+FOR EACH ROW EXECUTE FUNCTION PreventMultiSideBetting();;
 
 create table scraping.HltvScraping(
     RowId SERIAL PRIMARY KEY,
@@ -662,7 +557,13 @@ left join bets.matchResult on pots.matchid = matchResult.matchid
 where userRowId = 1055 group by pots.matchid, ChoiceIndex, outcome, isComplete, match.matchid;
 
 BEGIN;
- insert into private.UserGemBalanceChange(UserRowId, Gems, MatchWinningRowId, MiscCause) 
-VALUES (select UserRowId, sum(GemsBet), ?, 'Refund' from bets.pots where pots.matchId = ? group by UserRowId)
+
+insert into bets.MatchResult(MatchId, Outcome, LargestBetter, TotalGemsBet, TotalBetters, AveragePerBetter, TotalGemsBetByCatagory) values  (974, 0, 1055, 0,0,0,ARRAY[0,0]);
+
+insert into private.UserGemBalanceChange(UserRowId, Gems, MatchWinningRowId, MiscCause)  
+select UserRowId, sum(GemsBet), 1, 'Refund' from bets.pots where pots.matchId = 974 group by UserRowId;
 
 ROLLBACK;
+
+
+
