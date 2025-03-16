@@ -12,7 +12,6 @@ const path = require('path');
 const fs = require('fs');
 
 const bindPath = path.resolve('./puppeteer.sock');
-const sizeLimit = Number(fs.readFileSync("/proc/sys/net/core/wmem_max").toString("utf8"))
 try {
   fs.unlinkSync(bindPath);
 } catch (e) { }
@@ -110,7 +109,12 @@ async function parseReqeust(json, id) {
     return
   }
 
-  await pages[id].bringToFront()
+  try {
+    await pages[id].bringToFront()
+  }
+  catch (e) {
+    return;
+  }
   let page = pages[id]
 
   switch (func) {
@@ -266,10 +270,6 @@ server.on('connection', async (socket, bindPath) => {
       //console.log('response section')
       let stringified = JSON.stringify(response)
 
-      let length = stringified.length
-      let resultBuffer = Buffer.alloc(8)
-
-      resultBuffer.writeBigInt64BE(BigInt(length))
       let jsonBuffer = Buffer.from(stringified)
 
       let buffers = splitBuffer(jsonBuffer, 1000)

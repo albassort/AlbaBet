@@ -7,3 +7,4 @@ create table OpenConnection (
     Query JSON,
     token text
 );
+

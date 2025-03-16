@@ -9,7 +9,7 @@
 </script>
 
 <button in:scale={{ delay: 200 }} class={toggle ? 'on' : 'off'} on:click={onClick}>
-  <div style="display:flex; width: 100%; justify-content:center;">
+  <div style="display:flex; justify-content:center;">
     {#if toggle}
       <div in:fly id="show-check">
         <CheckOutline />
@@ -43,7 +43,7 @@
     text-align: center;
     padding: 0px;
     height: 25px;
-    width: 100%;
+    max-width: 200px;
     font-size: 11px;
     border-radius: 6px;
     border: 0px solid black;
@@ -76,5 +76,7 @@
     height: fit-content;
     margin-bottom: auto;
     margin-top: auto;
+
+    max-width: 200px;
   }
 </style>

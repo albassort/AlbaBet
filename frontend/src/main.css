@@ -67,6 +67,9 @@ h1, h2, h3, h4, h5, h6 {
 }
 icon {
   font-family: 'Material Icons';  /* Use the correct font */
+  vertical-align: middle;
+  font-size: 1em;
+
 }
 input{
   background-color : var(--BackTone1);
@@ -80,4 +83,22 @@ input{
 input::placeholder{
 
   color: var(--PlaceHolderTone)
+}
+
+a{
+  color : var(--HighlightTone2);
+  text-decoration: underline;
+}
+a:visited{
+  color : var(--HighlightTone3);
+  text-decoration: underline;
+}
+input::-webkit-outer-spin-button,
+  input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+input {
+    -moz-appearance: textfield;
 }

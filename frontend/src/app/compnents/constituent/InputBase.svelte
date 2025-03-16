@@ -13,14 +13,21 @@
     display: flex;
     flex-direction: column;
     border: 1px solid black;
-    width: 90%;
+    width: 100%;
     height: 3rem;
     justify-content: center;
     text-align: left;
     border-radius: 8px;
     border: 1px solid var(--HighlightTone1);
     padding-bottom: 0px;
+    padding-right: 0px;
+    margin-right: 0px;
+
+    padding-left: 0px;
+    margin-left: 0px;
+    color: var(--TextColor);
   }
+
   .input-wrapper legend {
     margin-left: 0.8em;
     white-space: nowrap;
@@ -35,6 +42,7 @@
     visibility: visible;
     width: fit-content;
     background-color: transparent;
+    margin-bottom: 15px;
   }
 
   .input-wrapper input {
@@ -43,5 +51,14 @@
     padding-left: 0.5rem;
     width: 100%;
     margin-bottom: 5px;
+  }
+  .input-wrapper input::-webkit-outer-spin-button,
+  .input-wrapper input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  .input-wrapper input {
+    -moz-appearance: textfield;
   }
 </style>

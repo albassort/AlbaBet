@@ -100,7 +100,7 @@ type
     commissionPercentage* : float
     isActive* : bool
     metaData* : JsonNode
-    gems* : seq[int]
+    gems* : seq[float64]
   MatchMetaData* = object
     percentageOfTotal : float
     returnRate : float
@@ -153,7 +153,7 @@ template formPortableException() : PortableException =
 proc makeNewDbConn*() : DbConn =
   return db_postgres.open("/run/postgresql", "new_user", "password", "qbet")
 const preBetInsert = sql"""
-    insert into bets.DepositPreBet(MatchId, UserRowid, ChoiceIndex, GemsBet) VALUES (?,?,?,?) returning rowid
+    insert into bets.DepositPreBet(MatchId, UserRowid, ChoiceIndex, GemsBet, Anonymous) VALUES (?,?,?,?,?) returning rowid
 """
 const UsernameInsert = sql"""insert into private.Users(
                 DisplayName,
@@ -393,6 +393,26 @@ proc createNewMatch*(db : DbConn, title, description : string, choices : seq[str
 proc generateRandomBets*(db : DbConn, MatchId,  choiceIndexLength : uint) =
   db.exec(generateRandomBetsPrepared, MatchId, choiceIndexLength)
 
+proc validatePreBet*(db : DbConn, userId : int, matchId, choiceIndex : uint) : bool =
+  let user = getRowTyped[User](db, sql"select * from private.users where rowid = ?", userId)
+
+  if user.isNone():
+    return false
+
+  let match = getRowTyped[Match](db, sql"select * from bets.match where rowid = ?", matchId)
+
+  if match.isNone():
+    return false
+
+  let alreadBet = db.getRow(sql"select choiceIndex from bets.pots where userRowId = ? and matchId = ?", userId, choiceIndex)
+
+  if alreadBet.len != 0 and alreadBet[0] != "" and (parseUInt alreadBet[0]) != choiceIndex:
+    return false
+
+
+  return true
+
+
 proc allocateBet*(db : DbConn, userId, matchId, choiceIndex : int, gems : uint, anonymous : bool = false) : Result[int, DbExceptions] =
 
   let userGems = db.getRow(sql"select gems from private.UserData where rowid = ?", userId) 
@@ -426,17 +446,17 @@ proc allocateBet*(db : DbConn, userId, matchId, choiceIndex : int, gems : uint, 
     return err InvalidMatch
 
   let commission = match.get().commissionPercentage
-
   
+  let postCommission = (float gems)*(1.0-commission/100)
   let potRowId = db.getRow(sql""" 
     INSERT INTO bets.pots (matchid, userrowid, choiceIndex, gemsbet, anonymous, promocode) VALUES
     (?,?,?,?,?,NULLIF(?, '')) returning rowid
-  """, matchId, userId, choiceIndex, gems, anonymous, promoCode)[0]
+  """, matchId, userId, choiceIndex,postCommission, anonymous, promoCode)[0]
   echo potRowId
 
   db.exec(sql""" 
   insert into  private.UserGemBalanceChange (UserRowId, Gems, PotRowId, Taxed, GemsSpentInternally, GemsTaxed) Values (?,?*-1,?,?,?,?)
-  """, userId, gems, potRowId, true, (float gems)*(1.0-commission/100), (float gems)*(commission/100))
+  """, userId, gems, potRowId, true, postCommission, (float gems)*(commission/100))
 
   return ok parseInt potRowId
 
@@ -568,27 +588,9 @@ proc estimateReturn*(db : DbConn, gems : uint, matchIndex, choiceIndex : uint) :
   let boosted = float(gems)*meta.returnRate
   return int(boosted)
 
-proc validateBet*(db : DbConn, userId : int, matchId : uint, choiceIndex : uint) : bool =
-  let row = db.getRow(sql"select * from bets.OpenMatches where Rowid = ?", matchId)
-  if row[0] == "":
-    return false
+proc insertPreBet*(db : DbConn, matchId, userRowId, choiceIndex : int, gemsBet : uint64, anonymous : bool = false) : int =
+  parseInt db.getRow(preBetInsert, matchId, userRowId, choiceIndex, gemsBet, anonymous)[0]
 
-  let match = db.getRow(sql"select choiceIndex from bets.pots where userrowid = ? and matchId = ?", userId, matchId)
-  if match[0] != "":
-    if parseUint(match[0]) != choiceIndex:
-      return false
-
-  let preBet = db.getRow(sql"select choiceIndex from bets.DepositPreBet where userrowid = ? and matchId = ?", userId, matchId)
-
-  if preBet[0] != "":
-    if parseUInt(preBet[0]) != choiceIndex:
-      return false
-
-  return true
-
-proc insertPreBet*(db : DbConn, matchId, userRowId, choiceIndex : int, gemsBet : uint64) : int =
-
-  parseInt db.getRow(preBetInsert, matchId, userRowId, choiceIndex, gemsBet)[0]
 proc insertProfile*(db : DbConn, blockName : string, timeStart : DateTime = now(), successful = false, discordMessageSent : bool = false,
   discordData = ("", uint64(0)), timeEnd = fromUnix(0), jsonData : string, exceptionText = "") =
 

@@ -25,23 +25,27 @@
 
 <style>
   #content {
+    padding: 5px;
   }
   #container {
     background: inherit;
     border: inherit;
     text-align: left;
     display: flex;
-    width: 100%;
     user-select: none;
     flex-direction: row;
-    justify-content: space-between;
+    padding: 5px;
   }
   #arrow {
-    margin-left: auto;
+    width: 24px;
+    height: 24px;
     transform: rotate(90deg);
     transition: transform 200ms ease-out;
+    transform-origin: 50% 50%;
+    text-align: end;
+    vertical-align: bottom;
   }
   #arrow.off {
-    transform: rotate(0deg);
+    transform: rotate(0deg) translateY(25%);
   }
 </style>

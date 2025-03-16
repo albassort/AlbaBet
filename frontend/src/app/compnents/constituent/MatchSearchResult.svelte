@@ -20,14 +20,15 @@
 
 {#if id in $betCache}
   <div id="container">
-    <h6 style="" id="title">
-      {$betCache[id].title}
-      <div class="timer">
-        <h6 style="margin:0px">
-          <Timer endString="Betting Closed" endTime={$betCache[id].timeEnded}></Timer>
-        </h6>
-      </div>
-    </h6>
+    <div id="title-container">
+      <h6 style="" id="title">
+        {$betCache[id].title}
+        <div class="timer"></div>
+      </h6>
+      <h6 style="margin:0px">
+        <Timer endString="Betting Closed" endTime={$betCache[id].timeEnded}></Timer>
+      </h6>
+    </div>
     {#if $betCache != null && $betCache != null}
       <div id="content">
         <div id="names">
@@ -51,20 +52,26 @@
               class="left img"
               src={formatImageUrl($betCache[id].optionsImages[0])}
             />
-            <p6 class="left gems">
-              {#if id in $betCache}
-                {$betCache[id].gems[0]}
-              {/if}
-            </p6>
+            <div class="gems-holder">
+              <p6 class="left gems">
+                {#if id in $betCache}
+                  {$betCache[id].gems[0]}
+
+                  <icon>diamond</icon>
+                {/if}
+              </p6>
+            </div>
           </div>
 
           <div class="right amount">
-            <p6 class="right gems">
-              {#if id in $betCache}
-                {$betCache[id].gems[1]}
-              {/if}
-            </p6>
-
+            <div class="gems-holder">
+              <p6 class="right gems">
+                {#if id in $betCache}
+                  {$betCache[id].gems[1]}
+                  <icon>diamond</icon>
+                {/if}
+              </p6>
+            </div>
             <img
               class="right img"
               alt="right img"
@@ -79,6 +86,7 @@
 
 <style>
   #container {
+    color: var(--TextColor);
     user-select: none;
     background-color: var(--HighlightTone0);
     border: 0.5px solid var(--HighlightTone2);
@@ -100,52 +108,20 @@
     width: 50px;
     aspect-ratio: 1/1;
   }
-  #amounts {
-    display: flex;
-    box-sizing: border-box;
-    justify-content: space-between;
-  }
-  .gems {
-    margin-top: auto;
-    width: 100%;
-    box-sizing: border-box;
-    font-size: 150%;
-    letter-spacing: 20%;
-  }
 
-  .left.gems {
-    text-align: right;
-    border-bottom: 2px solid blue;
-  }
-  .amount {
-    margin-top: auto;
-    height: fit-content;
-    display: flex;
-    width: 49%;
-    gap: 1%;
-    margin-top: auto;
-  }
-  .amount.right {
-    justify-content: right;
-  }
-  .gems.right {
-    text-align: right;
-    text-align: left;
-
-    border-bottom: 2px solid red;
-  }
   .name.right {
-    margin-left: auto;
     text-align: right;
+    margin-left: 20px;
   }
   .name {
     font-size: 110%;
     letter-spacing: 30%;
+    max-width: 50%;
     overflow: hidden;
-    height: 100%;
     margin-bottom: auto;
     margin-top: auto;
-    width: 100%;
+    text-overflow: ellipsis;
+    font-family: monospace;
   }
   .name-holder {
     display: flex;
@@ -165,12 +141,10 @@
   }
   .name.left {
     margin-left: auto;
-    margin-left: 5%;
-    margin-right: 5%;
+    margin-right: 20px;
   }
   .name.right {
-    margin-left: 5%;
-    margin-right: 5%;
+    margin-right: auto;
   }
   #title {
     margin: 0px;
@@ -185,6 +159,7 @@
   }
 
   .img.right {
+    margin-left: auto;
     padding-right: 5%;
   }
   .timer {
@@ -196,5 +171,58 @@
     font-family: monospace;
     font-weight: bold;
     font-size: 9px;
+  }
+  #amounts,
+  .amount {
+    justify-content: space-between;
+    display: flex;
+    width: 100%;
+    gap: 20px;
+  }
+  .amount.right {
+    text-align: left;
+  }
+  .amount.left {
+    text-align: right;
+  }
+  .right.gems {
+    text-align: left;
+    border-bottom: 2px solid red;
+  }
+  .left.gems {
+    text-align: right;
+    border-bottom: 2px solid blue;
+  }
+  .gems {
+    width: 100%;
+    margin-top: auto;
+  }
+  .gems-holder {
+    width: 100%;
+    height: 100%;
+    display: flex;
+  }
+  .name {
+    margin-top: 10px;
+    margin-bottom: auto;
+  }
+  .name.right {
+    text-align: left;
+  }
+  .name.left {
+    text-align: right;
+  }
+  #title-container {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    text-align: center;
+
+    height: 30px;
+  }
+  icon {
+    vertical-align: middle;
+    font-size: 1em;
+    line-height: 1;
   }
 </style>

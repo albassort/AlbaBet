@@ -1,5 +1,6 @@
 <script lang="js">
   import SubmitForum from './compnents/constituent/SubmitForum.svelte';
+  import CurrentPositions from './compnents/CurrentPositions.svelte';
   import { events, stream } from 'fetch-event-stream';
   import { BarsOutline, UserSolid, ArrowLeftOutline } from 'flowbite-svelte-icons';
   import Router from './compnents/Router.svelte';
@@ -32,7 +33,6 @@
   import SignUp from './compnents/SignUp.svelte';
   import TOS from './compnents/TOS.svelte';
   import Deposit from './compnents/Deposit.svelte';
-  import WithdrawalModal from './compnents/WithdrawalModal.svelte';
   import Partners from './compnents/Partners.svelte';
   import Login from './compnents/Login.svelte';
   import { Li } from 'flowbite-svelte';
@@ -41,6 +41,8 @@
   import ModalTest from './compnents/constituent/ModalTest.svelte';
   import LoginOrSignup from './compnents/LoginOrSignup.svelte';
   import MatchSearch from './compnents/MatchSearch.svelte';
+  import Faq from './compnents/FAQ.svelte';
+  import WithdrawalModal from './compnents/WithdrawalModal.svelte';
 
   let mainHeight = 84;
   let currentUrl = window.location.href;
@@ -108,12 +110,12 @@
     '/SignUp': SignUp,
     '/LoginOrSignup': LoginOrSignup,
     '/MatchSearch': MatchSearch,
-    '/Testing': SubmitForum,
+    '/Testing': CurrentPositions,
+    '/FAQ': Faq,
   };
   window.addEventListener('popstate', (e) => {
     page.set(window.location.pathname);
   });
-
   let showLogin = false;
   let showSignUp = false;
   let showLoginOrSignup = false;
@@ -122,6 +124,8 @@
   }
 
   loginSignupStore.set(showLOS);
+  let showDeposit = false;
+  let showWithdarawl = false;
 </script>
 
 <ModalTest bind:showModal={showLogin}>
@@ -132,6 +136,12 @@
 </ModalTest>
 <ModalTest bind:showModal={showLoginOrSignup}>
   <LoginOrSignup />
+</ModalTest>
+<ModalTest bind:showModal={showDeposit}>
+  <Deposit />
+</ModalTest>
+<ModalTest bind:showModal={showWithdarawl}>
+  <WithdrawalModal />
 </ModalTest>
 <main id="main">
   <div>
@@ -156,7 +166,10 @@
       <div id="user-info">
         {#if $user && $user.set != false}
           <div id="gems">
-            <p4>{$user.userInfo.gems} GEMS'</p4>
+            <p4
+              >{$user.userInfo.gems}
+              <icon>diamond</icon>
+            </p4>
           </div>
           <div>
             {#if $user.userInfo.displayName !== undefined}
@@ -183,18 +196,28 @@
                   </button>
                 </li>
                 <li>
-                  <button>
-                    <A href="/ManageGems/">
-                      <p6>Deposit Gems</p6>
-                    </A>
+                  <button
+                    on:click={() => {
+                      showDeposit = true;
+                    }}
+                  >
+                    <div id="icon">
+                      <icon style="color: var(--GreenTone1)">diamond</icon>
+                    </div>
+                    <p6>Buy Gems</p6>
                   </button>
                 </li>
 
                 <li>
-                  <button>
-                    <A href="/ManageGems/">
-                      <p6>Withdraw Gems </p6>
-                    </A>
+                  <button
+                    on:click={() => {
+                      showWithdarawl = true;
+                    }}
+                  >
+                    <div id="icon">
+                      <icon style="color:red;">diamond</icon>
+                    </div>
+                    <p6>Sell Gems</p6>
                   </button>
                 </li>
                 <li>
@@ -232,7 +255,6 @@
         <a>Contact Us!</a>
       </div>
     </footer>
-    <div id="bottom-padder"></div>
     <div id="love">
       <small>Made with love, 2024-2025 ❤️ </small>
     </div>
@@ -306,9 +328,12 @@
   }
   footer {
     height: 20vh;
-    margin-top: 10vh;
-    margin-left: 15vw;
-    margin-right: 15vw;
+    padding-top: 10vh;
+    padding-left: 15vw;
+    padding-right: 15vw;
+
+    background-color: var(--BackTone1);
+    color: var(--TextColor);
   }
   #footer-right,
   #footer-left {
@@ -347,12 +372,14 @@
     font-size: 1vw;
   }
   #love {
-    margin-top: 2rem;
+    padding-top: 2rem;
     float: center;
     text-align: center;
+    background-color: var(--BackTone1);
+    color: var(--TextColor);
   }
   .no-error {
-    background-color: lightgreen;
+    background-color: lightseagreen;
   }
   .error {
     background-color: lightcoral;
@@ -363,6 +390,8 @@
     justify-content: center;
     align-items: center;
     grid-template-columns: repeat(20, 1fr);
+    background-color: var(--BackTone1);
+    color: var(--TextColor);
   }
   #user-info {
     height: fit-content;
@@ -408,8 +437,8 @@
   #icon {
     width: 20px;
     display: flex;
-    justify-items: center;
     vertical-align: center;
+    align-items: center;
   }
   #dropdown {
     z-index: 999;
@@ -426,7 +455,7 @@
     display: flex;
     list-style-type: none;
     width: 100%;
-    height: 40px;
+    height: 80px;
   }
   :global(#dropdown li button, #dropdown li div) {
     all: initial;
@@ -434,15 +463,16 @@
     flex-direction: row;
     padding-left: 5px;
     width: 100%;
-    background-color: #eeeeee;
+    background-color: var(--BackTone2);
+    color: var(--TextColor);
   }
   :global(#dropdown li button:active) {
-    background-color: #cccccc;
+    background-color: var(--BackTone2);
   }
   :global(#dropdown li p6) {
     margin-top: auto;
     margin-bottom: auto;
-    font-size: 10px;
+    font-size: 15px;
     margin-left: 7px;
   }
   #username {

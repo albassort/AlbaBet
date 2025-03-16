@@ -5,35 +5,44 @@
   import { callAPIPost, callAPIGet, login } from '../lib/consts';
   import { user } from '@app/lib/store';
   import A from './constituent/A.svelte';
+  import InputBase from './constituent/InputBase.svelte';
   export let popup;
   async function doLogin() {
     login(loginRequest);
   }
 </script>
 
-<div id="fields">
+<div id="container">
   <h3>Hey! Welcome Back! Login:</h3>
-  <form on:submit={(e) => e.preventDefault()}>
-    <InputText required bind:text={loginRequest.username} placeholder="Username" />
-    <InputText
-      required
-      autocomplete="email"
-      type="email"
-      bind:text={loginRequest.email}
-      placeholder="Email"
-    />
-    <InputText required bind:text={loginRequest.password} type="password" placeholder="Password" />
-    <small id="need-help"><A href="/TOS">Need Help?</A></small>
-    <div id="spacer" />
-    <div id="button-wrapper">
-      <button type="submit" on:click={doLogin}>Login!</button>
-    </div>
-  </form>
+  <div id="inner">
+    <form on:submit={(e) => e.preventDefault()}>
+      <InputBase required bind:text={loginRequest.username} placeholder="Username" />
+      <InputBase
+        required
+        autocomplete="email"
+        type="email"
+        bind:text={loginRequest.email}
+        placeholder="Email"
+      />
+      <InputBase
+        required
+        bind:text={loginRequest.password}
+        type="password"
+        placeholder="Password"
+      />
+      <small id="need-help"><A href="/TOS">Need Help?</A></small>
+      <div id="spacer" />
+      <div id="button-wrapper">
+        <button type="submit" on:click={doLogin}>Login!</button>
+      </div>
+    </form>
+  </div>
 </div>
 
 <style>
-  #fields {
-    width: 35vw;
+  #container {
+    width: 100vw;
+    height: 100%;
     gap: 3px;
     display: flex;
     flex-direction: column;
@@ -41,7 +50,13 @@
     color: var(--TextColor);
     background: var(--BackTone0);
   }
-
+  #inner {
+    margin-left: 20vw;
+    margin-right: 20vw;
+    display: flex;
+    justify-content: left;
+    flex-direction: column;
+  }
   #spacer {
     margin-bottom: 30px;
   }

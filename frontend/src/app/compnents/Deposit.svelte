@@ -14,7 +14,7 @@
   import { fly, fade, scale } from 'svelte/transition';
   import qrcodeSvg from '@qrcode/svg';
   let amount = 200;
-  ('Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJleHBpcmVzQnkiOjE3Mzc1Nzc4OTQsInRpbWVJc3N1ZWQiOjE3MzY5NzMwOTQsInVzZXJOYW1lIjoiQWxiYXNzb3J0IiwiZGlzcGxheU5hbWUiOiJMT0xFQUxCQSIsImR1cmF0aW9uIjo2MDQ4MDB9.uUj8yy6imCMGG8uj-hei15Lgqa2fkXD-B5gS0I5KApc');
+  import A from './constituent/A.svelte';
   /*
   let svg = '';
   function svgToString(svg) {
@@ -28,18 +28,14 @@
     return decoder.decode(decompressed);
   }
 */
-  export let popup;
   let currentRequest = null;
   let svg = '';
+  let showHelp = false;
   async function makeDepositRequest() {
-    let response = await callAPIPost(
-      'deposit',
-      {
-        depositMethod: 'BTC',
-        amount: amount,
-      },
-      popup,
-    );
+    let response = await callAPIPost('deposit', {
+      depositMethod: 'BTC',
+      amount: amount,
+    });
     console.log(response);
     svg = qrcodeSvg(response.body.address);
     console.log(svg);
@@ -60,17 +56,33 @@
     if (amount === undefined || amount == 0) {
       btcstr = '--';
     } else {
-      btcstr = String(amount * 567) + ' BTC/SAT';
+      btcstr = String(amount * 571) + ' BTC/SAT';
     }
   }
   $: btcStrinify(amount);
-  export let preBet = true;
-  export let preBetObj = {
+  /*export let preBetObj = {
     betId: 0,
     choiceName: 'Name1',
     totalPreBet: 270,
     totalDeposit: 220,
-  };
+  };*/
+  export let preBetObj = null;
+  let width = 3;
+  function setWidth(input) {
+    width = String(input).length;
+    if (width == 0) {
+      width = 1;
+    }
+  }
+  let preBet = false;
+  $: amount, setWidth(amount);
+
+  onMount(() => {
+    if (preBetObj) {
+      amount = preBetObj.totalDeposit;
+      preBet = true;
+    }
+  });
 </script>
 
 <div id="container">
@@ -84,11 +96,11 @@
       </div>
     </div>
 
-    {#if preBet}
+    {#if preBetObj}
       <div class="pre-bet-purchase">
         <h3 style="margin : 0">Prebet Purchase For {preBetObj.choiceName}</h3>
         <p3
-          >Prebet is a type of deposit, where, as soon as funds are recieved, they are automatically
+          >Prebet is a type of deposit, where, as soon as funds are received, they are automatically
           bet on your desired target
         </p3>
         <br />
@@ -117,7 +129,18 @@
     </div>
     <div class="mid-break" />
     <div id="lower">
-      <InputNumber bind:value={amount} min={200} max={4000000} placeholder="Gem Amount" />
+      <h2 style="margin: 0px">Purchase amount:</h2>
+      <div id="gem-input">
+        <icon>diamond</icon>
+        <input
+          readonly={preBet}
+          style="width: {width}ch"
+          bind:value={amount}
+          type="number"
+          min="200"
+          step="1"
+        />
+      </div>
 
       <div in:scale id="qr">
         {#if svg !== undefined}
@@ -130,15 +153,27 @@
             <Copyable text={currentRequest.body.address} />
           </div>
           <p3
-            >Deposit <bold>{currentRequest.body.amountBTC}</bold> BTC to the wallet above in order
-            to recieve {amount}
-            gems!</p3
+            >Your purchase of {amount} <icon>diamond</icon> will be issued to your account after
+            <strong>{currentRequest.body.amountBTC}</strong> BTC has been deposited. Do note, to send
+            slightly over the amount to compensate for transaction fees!</p3
           >
+          <br />
         {/if}
 
-        <button on:click={makeDepositRequest}>Create Deposit</button>
+        <button style="width: 50%" on:click={makeDepositRequest}>Create Deposit</button>
       </div>
+
       <div class="mid-break" />
+
+      <button style="width: 10%" on:click={() => (showHelp = !showHelp)}>Need help?</button>
+      {#if showHelp}
+        <div id="help">
+          <A refresh={true} href="/FAQ?highlight=7">
+            <button style=" width: 100%"> How to buy and sell bitcoin</button>
+          </A>
+          <button>A different issue</button>
+        </div>
+      {/if}
     </div>
   </div>
 </div>
@@ -148,6 +183,11 @@
     color: var(--TextColor);
   }
   #lower {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    width: 100%;
     background-color: var(--BackTone1) !important;
   }
   #top-box {
@@ -218,19 +258,13 @@
   }
   #qr {
     display: flex;
-    height: 300px;
+    min-height: 100px;
+    max-height: 300px;
+    margin-bottom: 25px;
     width: 250px;
     justify-content: center;
     margin-left: auto;
     margin-right: auto;
-  }
-  #qr-container {
-    justify-content: center;
-    align-items: center;
-    flex-direction: column;
-    height: 40vh;
-    display: block;
-    flex-direction: column;
   }
   button {
     all: ini;
@@ -243,6 +277,7 @@
     align-content: center;
     gap: 0.5vw;
     font-size: 20px;
+    width: 100%;
   }
   #submit * {
     margin-left: auto;
@@ -284,5 +319,49 @@
   :global(#qr svg) {
     animation: draw 1000ms ease-in;
     animation-fill-mode: forwards;
+  }
+  #gem-input {
+    height: 50px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    color: var(--TextColor);
+    font-size: 50px;
+    margin-top: 2vw;
+    margin-bottom: 2vw;
+    white-space: nowrap;
+  }
+  #gem-input input::-webkit-outer-spin-button,
+  input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  #gem-input input {
+    display: inline-block;
+    all: initial;
+    color: var(--TextColor);
+    font-size: 50px;
+    width: fit-content;
+    justify-content: center;
+    width: fit-content;
+    display: flex;
+    justify-content: centewr;
+    font-family: monospace;
+    width: 1ch;
+    -moz-appearance: textfield;
+  }
+  #help {
+    display: flex;
+    width: 100%;
+    align-self: center;
+    justify-content: center;
+    gap: 5%;
+  }
+  :global(#help a, #help button) {
+    width: 30%;
+  }
+  /* Firefox */
+  input[type='number'] {
   }
 </style>

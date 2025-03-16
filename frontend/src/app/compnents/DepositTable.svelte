@@ -21,7 +21,7 @@
   </ModalTest>
 
   <div class="mid-break" />
-  <TableContainer>
+  <table>
     <thead>
       <tr id="index-head">
         <th>Gems</th>
@@ -30,13 +30,13 @@
         <th>Deposit Amount</th>
         <th>Is Complete</th>
         <th>Time Complete</th>
-        <th>Recieving Address</th>
+        <th>Receiving Address</th>
       </tr>
     </thead>
     <tbody>
       {#if $user.userInfo.depositEvents != undefined}
-        {#each $user.userInfo.depositEvents.filter((x) => !x.expired) as row}
-          <tr>
+        {#each $user.userInfo.depositEvents as row}
+          <tr class="expired{row.expired}">
             <td class="gems-deposit">
               {row.resultGems}
             </td>
@@ -60,7 +60,7 @@
         {/each}
       {/if}
     </tbody>
-  </TableContainer>
+  </table>
 </div>
 
 <style>
@@ -78,5 +78,11 @@
     align-content: center;
     justify-content: center;
     font-size: 1.2vw;
+  }
+  tr {
+    text-align: left;
+  }
+  .expiredtrue {
+    background-color: lightcoral;
   }
 </style>

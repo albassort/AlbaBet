@@ -1,4 +1,5 @@
 import ./apihelper
+import std/uri
 import math
 import albaHttpServer
 import httpclient
@@ -126,7 +127,7 @@ type
     withdrawalEvents : seq[UserWithdrawalEventPublic]
     depositEvents : seq[UserDepositEventPublic]
     bets : seq[Pots]
-    matchOutcomes : Table[string, (float, string,string)]
+    matchOutcomes : Table[string, (float, string,string, int)]
     gemChangeOverTime : seq[Option[GemChangeEvent]]
     influnecerData : seq[InfluencerData]
     promoCodeData : seq[Option[PromoCodes]]
@@ -149,9 +150,9 @@ type
   GenericResponse[T] = object
     code : T
   BetResponse = object
-    totalOnBet : uint
-    totalUserBet : uint
-    totalLeft : uint
+    totalOnBet : float
+    totalUserBet : float
+    totalLeft : float
     totalRight : uint
     returnRate : float
     percentageLeft : float
@@ -195,7 +196,7 @@ type
   BetUpdateTypes = enum
    FullDump = 0, IndividualBet = 1, LocalState = 2
   Bet = object
-    gemsBet : uint
+    gemsBet : float
     name : string = "ANONYMOUS"
     choiceIndex : int
     betId : int
@@ -213,7 +214,7 @@ type
     latestBets : seq[Bet]
     pinnedBets : seq[Bet]
     uniqueBetters : seq[int]
-    gems : seq[uint]
+    gems : seq[float]
     TimeToOpen : Unix
     TimeToClose : Unix
     betDecided : bool
@@ -889,26 +890,28 @@ proc getUserDataImpl(verifiedUser : User, b : ApiData) : UserDataResponse =
                 end
                 else 'pending'
             end as output_string,
-            match.title
+            match.title,
+            choiceIndex
           from bets.pots 
         left join bets.match on pots.matchid = match.rowid 
         left join bets.matchresult on pots.matchid = matchresult.matchid
         where userrowid = 1055 group by pots.matchid, choiceindex, outcome, iscomplete, match.matchid, match.title;
      """, verifiedUser.userRowId
-  ).keyval(x=> x[0], x=> (parseFloat(x[1]), x[2], x[3]))
+  ).keyval(x=> x[0], x=> (parseFloat(x[1]), x[2], x[3], parseInt(x[4])))
 
   let influnecerData = fastRowsTyped[InfluencerData](b.db, sql""" 
             WITH choices
                 AS (SELECT code AS c
                     FROM   meta.promocodes
-                    WHERE  userrowid = 1055)
+                    WHERE  userrowid = ?)
             SELECT pots.PromoCode,
                   pots.TimeCreated,
-                  Sum(GemsBet) OVER(ORDER BY pots.rowid),
+                  Sum((GemsBet*(Match.CommissionPercent/100))*(1-(PromoCodes.CommissionPercent/100))) OVER(ORDER BY pots.rowid),
                   match.matchid,
                   choiceindex
             FROM  bets.pots 
             join bets.match on match.rowid = pots.matchId
+            join meta.promoCodes on code = pots.promocode
             where pots.PromoCode in (select c from choices)
           """, verifiedUser.userRowId).toSeq().map(x=>x.get())
 
@@ -972,25 +975,14 @@ proc makeBet(a : Request, b : ApiData) =
   let userData = b.db.getRow(sql"select sum(GemsBet), Count(GemsBet) from bets.Pots where MatchId = ? and UserRowId = ?",
       matchIndex, verifiedUser.userRowId);
 
-  let userBet = parseUint userData[0]
+  let userBet = parseFloat userData[0]
   let count = parseUint userData[1]
-  var optionsToBet = initTable[string, uint]()
-
-  var totalOnBet : uint
-  for x in gemsByChoiceIndex:
-    let choice = parseUint x[0]
-    let gems = parseUint x[1]
-    totalOnBet+=gems
-    optionsToBet[$choice] = gems
+  var optionsToBet = initTable[string, float]()
 
   for x in 1 .. numberOfOptions:
     if $x notin optionsToBet:
       optionsToBet[$x] = 0
 
-  let totalLeft = optionsToBet[$body.choiceIndex]
-  let totalRight =  totalOnBet-totalLeft
-  let percentOfUserSide =  (int(userBet) / int totalLeft )*100
-  let returnRate =  (int(totalLeft+totalRight))/ int(totalleft)
   var betResponse : BetResponse
 
   let betName =
@@ -999,8 +991,9 @@ proc makeBet(a : Request, b : ApiData) =
       else:
         verifiedUser.displayName
   let com = 1-(match.commissionPercentage/100)
+  let postCommission = parseFloat b.db.getRow(sql"select gemsbet from bets.pots where rowid = ?", betResult.get())[0]
   let obj = Bet(
-          gemsBet : uint floor(float(body.amount)*com),
+          gemsBet : postCommission,
           choiceIndex : int body.choiceIndex,
           pinnedBet : false,
           name : betName,
@@ -1020,12 +1013,7 @@ proc makeBet(a : Request, b : ApiData) =
   }
   keepAliveChannel.send(packet)
 
-  betResponse.returnRate = returnRate
   betResponse.totalOnBet = userBet
-  betResponse.totalLeft = totalLeft
-  betResponse.totalRight = totalRight
-  betResponse.percentageLeft = percentOfUserSide
-  betResponse.indexToGems = optionsToBet
 
   var userPacket = KeepAlivePacket(packetType: Query)
   let newUserInfo = getUserDataImpl(verifiedUser, b)
@@ -1033,6 +1021,18 @@ proc makeBet(a : Request, b : ApiData) =
   userPacket.path = "userevents"
   userPacket.userRowId = verifiedUser.userRowId
   keepAliveChannel.send(userPacket)
+  let matchidString = $(body.matchId)
+
+  let newGems = fastRowsTyped[(seq[float],)](b.db, sql"select gems from bets.matchData where matchId = ?", matchidString).toSeq()[0].get()[0]
+  let newGemsSend = toJson (%* {matchidString : newGems})
+  let users = fastRowsTyped[(int,)](b.db,  sql"select distinct userRowId from bets.pots where matchId = ?", matchIndex).toSeq().map(x=> x.get()[0])
+
+  for user in users:
+    var userPacket = KeepAlivePacket(packetType: Query)
+    userPacket.userRowId = user
+    userPacket.path = "usersmatchupdates"
+    userPacket.message = newGemsSend
+    keepAliveChannel.send(userPacket)
   respondJson(a,b, true, betResponse)
 
 proc getAllMatches(a : Request, b : ApiData) =
@@ -1092,7 +1092,7 @@ proc matchUpdates(a : Request, b : ApiData)  =
     a.respond(404, "", respondPreFlight(a))
   let betValid = bet.get()
 
-  let largestBets = fastRowsTyped[(uint, bool, string, int, Time)](b.db, sql"""
+  let largestBets = fastRowsTyped[(float, bool, string, int, Time)](b.db, sql"""
       WITH choices AS (
           SELECT choiceIndex AS c
           FROM bets.pots
@@ -1112,8 +1112,7 @@ proc matchUpdates(a : Request, b : ApiData)  =
     """, betValid.rowId, betvalid.rowid
   ).toSeq().map(x=>x.get())
 
-
-  let pinnedBetters = fastRowsTyped[(uint, bool, string, int, Time)](b.db, sql"""
+  let pinnedBetters = fastRowsTyped[(float, bool, string, int, Time)](b.db, sql"""
       select gemsbet, anonymous, displayname, choiceindex, TimeCreated from bets.pots
       join private.users on users.rowId = userRowId
       where Pinned = true and matchId = ?
@@ -1121,7 +1120,7 @@ proc matchUpdates(a : Request, b : ApiData)  =
       order by TimeCreated asc
     """, betValid.rowId).toSeq().map(x=> x.get())
 
-  let latestBetters = fastRowsTyped[(uint, bool, string, int, Time)](b.db, sql"""
+  let latestBetters = fastRowsTyped[(float, bool, string, int, Time)](b.db, sql"""
       WITH choices AS (
           SELECT choiceIndex AS c
           FROM bets.pots
@@ -1145,11 +1144,11 @@ proc matchUpdates(a : Request, b : ApiData)  =
     """, betValid.rowId
   ).toSeq().map(x=> x.get())
 
-  let betsByChoice = fastRowsTyped[(int, uint)](b.db, sql"""
+  let betsByChoice = fastRowsTyped[(int, float)](b.db, sql"""
       select ChoiceIndex, sum(GemsBet) from bets.pots where matchId = ? group by ChoiceIndex;
     """, betValid.rowId ).toSeq().map(x=>x.get())
 
-  proc atob(a :(uint, bool, string, int, Time) ) : Bet =
+  proc atob(a :(float, bool, string, int, Time) ) : Bet =
     result.gemsBet = a[0]
     result.choiceIndex = a[3]
     result.name = displayOrAnon(a[2], a[1])
@@ -1157,10 +1156,10 @@ proc matchUpdates(a : Request, b : ApiData)  =
 
   var largestBettersOutput = newSeq[Bet](betvalid.numOfOptions)
   var latestBettersOutput = newSeq[Bet](betvalid.numOfOptions)
-  var totalGems = newSeq[uint](betValid.numOfOptions)
+  var totalGems = newSeq[float](betValid.numOfOptions)
   var totalBetters = newSeq[int](betValid.numOfOptions)
   for (choice, gems) in betsByChoice:
-    totalGems[choice-1] = gems
+    totalGems[choice-1] =float gems
 
   for bet in largestBets:
     let choice = bet[3]
@@ -1186,7 +1185,6 @@ proc matchUpdates(a : Request, b : ApiData)  =
 
   var eventSourceHeaders = respondPreflight(a)
   eventSourceHeaders["Content-Type"] = "text/event-stream"
-
   a.respond(200, "", eventSourceHeaders, false)
   sendEventSourceMessage(a, toJson result)
 
@@ -1264,6 +1262,30 @@ proc searchForBets(a : Request, b : ApiData) =
   let query = fastRowsTyped[OpenMatches](b.db, sql(queryString), players, games, events).toSeq().map(x=> x.get).keyval(x=> x.matchId, y=> y)
   echo queryString
   respondJson(a,b, true, query)
+
+proc usersMatchUpdates(a : Request, b : ApiData) =
+  let user = checkBarrer(a,b)
+  if user.isNone():
+    a.respond(400, "")
+  let verifiedUser = user.get()
+
+
+  let matchids = b.db.getAllRows(sql"select match.matchid from bets.pots join bets.match on pots.matchid = match.rowid left join bets.matchresult on matchresult.matchid = pots.matchid where userRowId = ? and matchresult.rowid is null group by match.matchid", verifiedUser.userRowId).map(x=>x[0]).join(" ")
+
+  var eventSourceHeaders = respondPreflight(a)
+  eventSourceHeaders["Content-Type"] = "text/event-stream"
+  a.respond(200, "", eventSourceHeaders, false)
+  sendEventSourceMessage(a, "{}")
+
+  var message = new KeepAlivePacket
+  message[].packetType = NewConnection
+  var requestShared = createShared(Request, sizeof(Request))
+  requestShared[] = a
+  message[].request = requestShared
+
+  sendEventSourceMessage(a, "{}")
+
+  keepAliveChannel.send(message[])
 
 proc getMatchById(a : Request, b : ApiData) =
 
@@ -1392,7 +1414,7 @@ proc manageKeepAliveConnections() {.gcsafe, thread.} =
           requests.add(recv.msg)
 
     for msg in requests:
-      # print connections.getAllRows(sql"select * from OpenConnection")
+      print connections.getAllRows(sql"select * from OpenConnection")
       case msg.packetType
         of NewConnection:
           echo "HERE"
@@ -1421,7 +1443,6 @@ proc manageKeepAliveConnections() {.gcsafe, thread.} =
           var brokenConnections : seq[int]
           let t1 = getMonoTime()
           var query : SqlQuery
-
           if msg.sql.isNone():
             var brokenConnections : seq[int]
             let userId =
@@ -1448,14 +1469,14 @@ proc manageKeepAliveConnections() {.gcsafe, thread.} =
             if msg.matchesKeys.isSome():
               let json = msg.matchesKeys.get()
               for (key,val) in json.pairs:
-                connectionBase.add(&" and Query->'$.{key}' like '{val}' ")
+                connectionBase.add(&" and Query->'$.{key}' like '%{val}%' ")
             query = sql(connectionBase)
           else:
             query = msg.sql.get()
           # print query
 
           for row in connections.fastRows(query):
-            # echo row
+            print row
             let rowId = parseInt(row[0])
             try:
               if msg.dropConnection:
@@ -1519,6 +1540,7 @@ proc getImage(a : Request, b : ApiData) =
   a.respond(200, imageDecoded, headers) 
 
 proc meow() =
+  return
   while true:
     let weight = rand(1 .. 100)
     let bet =
@@ -1540,7 +1562,7 @@ proc meow() =
           "twitch" : "https://www.twitch.tv/VargSkeleThor"
         }
     let obj = Bet(
-      gemsBet : uint bet,
+      gemsBet : float bet,
       choiceIndex : rand(1 .. 2),
       pinnedBet : rand(0 .. 10) == 1,
       name : randomName,
@@ -1709,6 +1731,7 @@ paths["idverification"] =  submitIdVeriification
 paths["getpinned"] = getPinnedPage
 paths["searchmatches"] = searchForBets
 paths["matchbyid"] = getMatchById
+paths["usersmatchupdates"] = usersMatchUpdates
 # let signingKey = newSubkey({ForSigning})
 # let transportKey = newSubkey({ForTransport, ForStorageEncryption})
 # let certUnencrypted = newCert(@[signingKey, transportKey])
@@ -1764,6 +1787,7 @@ while true:
       eventSourceHeaders["Content-Type"] = "text/event-stream"
       if rejectEventSource(req):
         req.respond(406, "", respondPreflight(req))
+        continue
 
       req.respond(200, "", eventSourceHeaders, false)
 
@@ -1772,7 +1796,5 @@ while true:
       requestShared[] = req
       message[].request = requestShared
       keepAliveChannel.send(message[])
-
-
     else:
       dispatch(req, handler)

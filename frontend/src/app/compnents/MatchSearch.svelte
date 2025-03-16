@@ -274,9 +274,19 @@
       url.searchParams.get('events') != JSON.stringify(events) ||
       url.searchParams.get('players') != JSON.stringify(teams)
     ) {
-      url.searchParams.set('players', JSON.stringify(teams));
-      url.searchParams.set('events', JSON.stringify(events));
-      window.history.pushState(null, '', url.toString());
+      let change = false;
+      if (teams.length != 0 && url.searchParams.get('players') != JSON.stringify(teams)) {
+        change = true;
+        url.searchParams.set('players', JSON.stringify(teams));
+      }
+
+      if (events.length != 0 && url.searchParams.get('events') != JSON.stringify(events)) {
+        change = true;
+        url.searchParams.set('events', JSON.stringify(events));
+      }
+      if (change) {
+        window.history.pushState(null, '', url.toString());
+      }
     }
 
     if (teams.length == 0 && events.length == 0) {
@@ -324,63 +334,48 @@
       <h5 style="margin: 0px;" slot="title">Players</h5>
 
       <div class="toggle-buttons">
-        <div>
-          <input
-            on:focusin={(e) => (showPlayersFound = true)}
-            on:focusout={async (e) => {
-              await sleep(500);
+        <input
+          list="players"
+          on:focusin={(e) => (showPlayersFound = true)}
+          on:focusout={async (e) => {
+            await sleep(500);
+            showPlayersFound = false;
+          }}
+          on:keypress={(e) => {
+            playersFound = playerSearch(searchConfigNoAction.playerInputBuffer);
+            searchConfigNoAction.playerInputBuffer = abitraryInputHandler(
+              e,
+              searchConfigNoAction.playerInputBuffer,
+              searchConfig.players,
+              'arbitraryPlayers',
+            );
+            if (searchConfigNoAction.playerInputBuffer != '') {
+              showPlayersFound = true;
+            } else {
+              searchConfig.players.arbitraryPlayers = searchConfig.players.arbitraryPlayers;
               showPlayersFound = false;
-            }}
-            on:keypress={(e) => {
-              playersFound = playerSearch(searchConfigNoAction.playerInputBuffer);
-              searchConfigNoAction.playerInputBuffer = abitraryInputHandler(
-                e,
-                searchConfigNoAction.playerInputBuffer,
-                searchConfig.players,
-                'arbitraryPlayers',
-              );
-              if (searchConfigNoAction.playerInputBuffer != '') {
-                showPlayersFound = true;
-              } else {
-                searchConfig.players.arbitraryPlayers = searchConfig.players.arbitraryPlayers;
-                showPlayersFound = false;
-              }
-            }}
-            on:keyup={(e) => {
-              playersFound = playerSearch(searchConfigNoAction.playerInputBuffer);
-            }}
-            bind:value={searchConfigNoAction.playerInputBuffer}
-            class="arbitrary-input"
-            style="width: 100%; padding: 0px; height: 100%"
-          />
+            }
+          }}
+          on:keyup={(e) => {
+            playersFound = playerSearch(searchConfigNoAction.playerInputBuffer);
+          }}
+          bind:value={searchConfigNoAction.playerInputBuffer}
+          class="arbitrary-input"
+          style="width: 100%; padding: 0px; height: 100%"
+        />
 
-          <div class="select-dropdown">
-            {#if showPlayersFound}
-              {#each playersFound.slice(0, 1) as p, i}
-                <button
-                  on:click={() => {
-                    searchConfigNoAction.playerInputBuffer = '';
-                    showPlayersFound = false;
-                    searchConfig.players.arbitraryPlayers = [
-                      ...searchConfig.players.arbitraryPlayers,
-                      p.item,
-                    ];
-                    console.log(searchConfig.players.arbitraryPlayers);
-                    playersFound = [];
-                  }}>{p.item}</button
-                >
-              {/each}
-            {/if}
-          </div>
-        </div>
+        <datalist id="players">
+          <option value="test"></option>
+          {#each playersFound.slice(0, 10) as p, i}
+            <option value={p.item} />
+          {/each}
+        </datalist>
 
         {#if searchcache != null}
           {#each Object.keys(searchConfig.players.selectedPlayers) as player, i}
-            <div in:scale>
-              <ToggleButton bind:toggle={searchConfig.players.selectedPlayers[player]}>
-                <p3 use:useTooltip={player}>{player}</p3>
-              </ToggleButton>
-            </div>
+            <ToggleButton bind:toggle={searchConfig.players.selectedPlayers[player]}>
+              <p3 use:useTooltip={player}>{player}</p3>
+            </ToggleButton>
           {/each}
         {/if}
 
@@ -628,7 +623,6 @@
   }
   #sidebar {
     display: flex;
-
     flex-direction: column;
     border: 1px solid black;
     height: 120vh;
@@ -638,7 +632,6 @@
     background: var(--BackTone0);
     color: var(--TextColor);
     overflow-y: scroll;
-    padding-right: auto;
     border-right: 1px solid var(--HighlightTone1);
   }
   .search-option {
@@ -705,8 +698,9 @@
     margin-top: 1vw;
     display: grid;
     gap: 10px;
-    grid-template-columns: repeat(2, minmax(40px, 1fr));
+    grid-template-columns: repeat(2, 1fr);
     min-height: 40px;
+    width: 100%;
   }
   .arbitrary-input {
     align-self: center;
@@ -716,14 +710,14 @@
     position: absolute;
     display: flex;
     flex-direction: column;
-    width: 17vw;
+    max-width: 100%;
     left: 0;
   }
   #search-results {
     width: 100%;
     overflow: scroll;
     display: grid;
-    grid-template-columns: repeat(3, 30%);
+    grid-template-columns: repeat(3, 1fr);
     gap: 30px;
     height: 100%;
     grid-auto-rows: 150px;
@@ -758,7 +752,7 @@
   .long {
     display: grid;
     gap: 30px;
-    grid-auto-rows: 110px;
+    grid-auto-rows: 120px;
   }
   #order-dropdown {
     position: absolute;

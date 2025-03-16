@@ -2,41 +2,24 @@
   import { user } from '@app/lib/store';
   import InputText from './InputText.svelte';
   import { onMount } from 'svelte';
+  import InputBase from './InputBase.svelte';
   let selected = true;
   let selectType = 'user';
-  export let categories = ['Choice 1'];
+  export let title = 'This is the title';
+  export let categories = [];
   onMount(() => {});
 </script>
 
-<div id="container">
+<div id="forum-container">
   <form>
     {#if $user.set}
-      <div id="switch">
-        <button
-          on:click={() => {
-            selectType = 'user';
-          }}>Use User Account</button
-        >
-        <button
-          on:click={() => {
-            selectType = 'email';
-            selected = true;
-          }}>Use Email</button
-        >
-      </div>
-
       {#if selected}
         {#if selectType == 'email'}
-          <InputText required placeholder="Email"></InputText>
+          <InputBase required placeholder="Email" />
         {:else}
           <div>
-            <div id="info">
-              <small
-                ><b
-                  >This communication will be sent to your email associated with your account, if
-                  possible. You will also be able to communicate through your profile</b
-                >
-              </small>
+            <div style="margin:0px" id="info">
+              <h3>{title}</h3>
             </div>
           </div>
         {/if}
@@ -54,7 +37,8 @@
         </select>
       </div>
     {/if}
-    <InputText required placeholder="Subject"></InputText>
+    <InputBase required placeholder="Contact Email" />
+    <InputBase required placeholder="Subject" />
     <div id="body-wrapper">
       <label for="body">Body:</label>
       <textarea required id="body" />
@@ -75,7 +59,7 @@
     margin-bottom: auto;
     color: var(--TextColor);
   }
-  #container {
+  #forum-container {
     width: 100%;
     display: flex;
     flex-direction: column;
@@ -83,6 +67,9 @@
     background-color: var(--BackTone0);
     padding: 50px;
     justify-content: center;
+    align-items: center;
+    text-align: center;
+    align-content: center;
   }
   #switch {
     display: flex;
@@ -96,17 +83,33 @@
     height: 50%;
   }
   #body {
-    height: 50%;
+    min-height: 30vh;
     background-color: var(--BackTone2);
     color: var(--TextColor);
     vertical-align: top;
     text-align: left;
     border: 1px solid var(--HighlightTone2);
+    width: 90%;
   }
   #info {
     display: block;
     width: 100%;
     text-align: center;
     max-width: 100%;
+  }
+  button {
+    width: 100%;
+    padding-left: 0px;
+    padding-right: 0px;
+  }
+  :global(#forum-container *) {
+    width: 100%;
+  }
+  #body-wrapper {
+    display: flex;
+    justify-content: center;
+    text-align: center;
+    align-items: center;
+    gap: 20px;
   }
 </style>

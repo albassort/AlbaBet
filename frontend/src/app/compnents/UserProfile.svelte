@@ -44,8 +44,57 @@
       },
     ],
   };
-  var donut;
+  let stackOption = {
+    xAxis: [
+      {
+        type: 'time',
+        boundaryGap: false,
+      },
+    ],
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: {
+        // Use axis to trigger tooltip
+        type: 'shadow', // 'shadow' as default; can also be 'line' or 'shadow'
+      },
+    },
+    legend: {
+      data: [{ name: 'Gems' }],
+    },
 
+    yAxis: {},
+    series: [
+      {
+        name: 'Gems',
+        data: [],
+        step: 'end',
+        type: 'line',
+        smooth: false,
+        areaStyle: {
+          opacity: 0.5,
+        },
+      },
+    ],
+  };
+  var donut;
+  var stackChart;
+  function doStackedChart(node) {
+    if (!stackChart) {
+      stackChart = echarts.init(node, 'dark');
+    }
+    $user.userInfo.gemChangeOverTime.forEach((x) => {
+      stackOption.series[0].data.push([x.time * 1000, x.currentGems]);
+    });
+
+    let time = Math.floor(new Date().getTime());
+    let legnth = stackOption.series[0].data.length;
+    let lastvalue = stackOption.series[0].data[legnth - 1];
+    let last = [time, lastvalue[1]];
+
+    stackOption.series[0].data.push(last);
+    console.log(stackOption);
+    stackChart.setOption(stackOption);
+  }
   let totalLost = 0;
   let totalWon = 0;
   let totalInBets = 0;
@@ -69,7 +118,7 @@
 
     console.log(result);
     let donutNode = document.getElementById('donut');
-    donut = echarts.init(donutNode);
+    donut = echarts.init(donutNode, 'dark');
     donut.setOption(donutOption);
 
     totalLost = result.lost;
@@ -98,34 +147,51 @@
     DEPOSIT: Symbol('DEPOSIT'),
     WITHDRAWAL: Symbol('WITHDRAWAL'),
     IDVerification: Symbol('ID'),
-    Influencer: Symbol('Influencer'),
+    Influencer: Symbol('INFLUENCER'),
   });
   function matchIdToMatch(matchId) {
     console.log(matchId);
     console.log(Object.values($betCache));
     return Object.values($betCache).filter((x) => x.rowId == matchId)[0];
   }
-  function getMatchOutcome(betId) {
-    console.log(betId);
-
-    console.log(betsLost);
-    console.log(betsWon);
-    console.log(betsPending);
-    if (betsLost.includes(betId)) {
-      return 'LOSS';
-    }
-    if (betsWon.includes(betId)) {
-      return 'WON';
-    }
-    if (betsPending.includes(betId)) {
-      return 'PENDING';
-    }
-    return 'ERROR';
-  }
-  let shown = show.OVERVIEW;
+  let shown = show.BETS;
   // for ESM environment, need to import modules as:
   // import bb, {donut} from "billboard.js";
-  onMount((x) => {});
+  onMount((x) => {
+    let location = new URL(window.location);
+    let place = location.searchParams.get('view');
+
+    switch (place) {
+      case 'OVERVIEW': {
+        shown = show.OVERVIEW;
+        break;
+      }
+      case 'Bets': {
+        shown = show.BETS;
+        break;
+      }
+      case 'INFLUENCER': {
+        shown = show.Influencer;
+        break;
+      }
+      case 'IDVerification': {
+        shown = show.IDVerification;
+        break;
+      }
+      case 'WITHDRAWAL': {
+        shown = show.WITHDRAWAL;
+        break;
+      }
+      case 'DEPOSIT': {
+        shown = show.DEPOSIT;
+        break;
+      }
+      default: {
+        shown = show.OVERVIEW;
+        break;
+      }
+    }
+  });
 
   function formatTime(time) {
     var date = new Date(time * 1000);
@@ -148,6 +214,12 @@
     };
     reader.readAsDataURL(file);
   }
+
+  function setParams(param) {
+    let location = new URL(window.location);
+    location.searchParams.set('view', param);
+    window.history.pushState(null, '', location.toString());
+  }
 </script>
 
 <div id="main">
@@ -155,18 +227,48 @@
     <button
       on:click={() => {
         shown = show.OVERVIEW;
+        setParams('OVERVIEW');
       }}>Overview</button
     >
-    <button on:click={() => (shown = show.Influencer)}>Influencer</button>
+    <button
+      on:click={() => {
+        setParams('INFLUENCER');
+        shown = show.Influencer;
+      }}>Influencer</button
+    >
 
-    <button on:click={() => (shown = show.BETS)}>Bet History</button>
-    <button on:click={() => (shown = show.DEPOSIT)}>Deposit</button>
+    <button
+      on:click={() => {
+        setParams('BETS');
+        shown = show.BETS;
+      }}>Bet History</button
+    >
+    <button
+      on:click={() => {
+        setParams('DEPOSIT');
+        shown = show.DEPOSIT;
+      }}>Deposit</button
+    >
 
-    <button on:click={() => (shown = show.WITHDRAWAL)}>Withdrawal</button>
+    <button
+      on:click={() => {
+        setParams('WITHDRAWAL');
+        shown = show.WITHDRAWAL;
+      }}>Withdrawal</button
+    >
 
-    <button on:click={() => (shown = show.IDVerification)}>Verify Id</button>
+    <button
+      on:click={() => {
+        setParams('IDVerification');
+        shown = show.IDVerification;
+      }}>Verify Id</button
+    >
 
-    <button on:click={() => (shown = show.WITHDRAWAL)}>Contact Support</button>
+    <button
+      on:click={() => {
+        shown = show.WITHDRAWAL;
+      }}>Contact Support</button
+    >
   </div>
   <div id="container">
     {#if shown == show.OVERVIEW}
@@ -223,46 +325,39 @@
           </div>
         </div>
 
-        <div id="linePoint" />
+        <div use:doStackedChart id="linePoint" />
       </div>
     {:else if shown == show.DEPOSIT}
       <DepositTable />
     {:else if shown == show.WITHDRAWAL}
       <WithdrawalTable />
     {:else if shown == show.BETS}
-      <TableContainer rowLength={7}>
+      <table style="width : 100%">
         <thead>
           <tr>
-            <th>Title</th>
-            <th>Choice</th>
-            <th>Gems Bet</th>
+            <th>Match</th>
+            <th>Event</th>
+            <th>Gems</th>
             <th>Outcome</th>
-            <th>Bet Title</th>
-            <th>Time</th>
-            <th>Gems Change</th>
           </tr>
         </thead>
         <tbody>
-          {#each $user.userInfo.bets as b}
+          {#each Object.entries($user.userInfo.matchOutcomes) as [key, val]}
             <tr>
-              <td>{matchIdToMatch(b.matchid).title}</td>
-
-              <td>{matchIdToMatch(b.matchid).options[b.choiceindex - 1]}</td>
-              <td>{b.gemsbet}</td>
-              <td>{getMatchOutcome(b.rowid)}</td>
-              <td>{matchIdToMatch(b.matchid).title}</td>
-              <td>{formatTime(b.timecreated)}</td>
-              <td>
-                {#if getMatchOutcome(b.rowid) != 'WON'}
-                  -{b.gemsbet}
-                {:else}
-                  {$user.userInfo.winnings[b.matchid]}
-                {/if}
+              <td style="max-width: 20%">
+                <A href="/match?matchid={key}">
+                  <u style="cursor: grabbing">
+                    {val[2].split(' at ')[0]}
+                  </u>
+                </A>
               </td>
+              <td style="max-width: 20%">{val[2].split(' at ')[1]}</td>
+              <td style="width: 5%">{val[0]}</td>
+              <td>{val[1]}</td>
             </tr>
           {/each}
         </tbody>
-      </TableContainer>
+      </table>
     {:else if shown == show.IDVerification}
       <div style="margin:2vw; display: flex; flex-direction: column;">
         <h1>Id Verification</h1>
@@ -364,6 +459,8 @@
     flex-direction: row;
     justify-content: center;
     align-content: center;
+    background-color: var(--BackTone0);
+    color: var(--TextColor);
   }
   #donut {
     justify-self: center;
@@ -412,7 +509,7 @@
     margin-top: 5vw;
     align-self: flex-end;
     width: 85vw;
-    height: 40%;
+    height: 50vh;
   }
   :global(#linePoint *) {
     stroke-width: 4px;
@@ -420,5 +517,8 @@
   #container {
     width: 100%;
     min-height: 100%;
+  }
+  th {
+    text-align: left;
   }
 </style>

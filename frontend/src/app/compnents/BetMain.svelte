@@ -31,6 +31,7 @@
 
   import createFuzzySearch from '@nozbe/microfuzz';
   import Timer from './constituent/Timer.svelte';
+  import InputBase from './constituent/InputBase.svelte';
 
   let nowUnix = 0;
   function managePins(sidestr) {
@@ -184,9 +185,8 @@
 
     //TODO: DO SOMETHING :3
     let matchData = await callAPIGet(`matchbyid?matchid=${matchId}`);
-
-    let cacheData = $betCache;
     addToBetCache(matchData.body);
+    let cacheData = $betCache;
 
     user.subscribe(async (x) => {
       if (x.set == false) {
@@ -365,12 +365,13 @@
 
   let showBetWindow = true;
   let showCheck = false;
+  let preBet = {};
 </script>
 
 <ModalTest bind:showModal>
   <div class="modal-container">
     {#if showCheck}
-      <div class="checkbox circle" in:fade={{ delay: 10 }}>
+      <div class="checkbox circle" in:fade={{ delay: 11 }}>
         <CheckOutline color="#00BC0F" strokeWidth={0.3} />
       </div>
     {/if}
@@ -378,25 +379,39 @@
       <div style="width : 100%">
         <h2>Confirm Bet</h2>
         <div class="bet-selection">
-          <CheckBox bind:checked={checkLeft} checkBoxLabel="Name 1" />
-          <CheckBox bind:checked={checkRight} checkBoxLabel="Name 2" />
+          {#if betData.meta.choice == 0}
+            <CheckBox bind:checked={checkLeft} checkBoxLabel={$betCache[id].options[0]} />
+          {:else if betData.meta.choice == 1}
+            <CheckBox bind:checked={checkRight} checkBoxLabel={$betCache[id].options[1]} />
+          {:else}
+            <CheckBox bind:checked={checkLeft} checkBoxLabel={$betCache[id].options[0]} />
+            <CheckBox bind:checked={checkRight} checkBoxLabel={$betCache[id].options[1]} />
+          {/if}
         </div>
         <div class="mid-break" />
 
         <div id="total-box">
           <p5>Total Placed: </p5>
-          <p5 id="coin-total">{betValue}</p5>
+          <p5 id="coin-total" class="largest-bet">{betValue || 0}<icon>diamond</icon></p5>
         </div>
         <div id="total-box">
           <p5>Commission ({betData.meta.commissionPercentage}%): </p5>
-          <p5 id="coin-total">{getCommission(betValue)}</p5>
+          <p5 id="coin-total" class="largest-bet">{getCommission(betValue)}<icon>diamond</icon></p5>
         </div>
         <div id="total-box">
           <p3>Total on position: </p3>
-          <p3 id="coin-total">{getAfterCommission(betValue)}</p3>
+          <p3 id="coin-total" class="largest-bet"
+            >{betData.meta.currentBet + getAfterCommission(betValue)}<icon>diamond</icon></p3
+          >
         </div>
         <div style="margin-top: 30px;">
-          <InputNumber bind:value={betValue} min="10" max="10000000000" placeholder="Gems To Bet" />
+          <InputBase
+            type="number"
+            bind:value={betValue}
+            min="10"
+            max="10000000000"
+            placeholder="Gems To Bet"
+          />
         </div>
         {#if betMode != 'none'}
           <div class="middle-data preview {betMode}">
@@ -411,10 +426,10 @@
         {/if}
         <div class="mid-break" style="margin : 30px;" />
         <div id="consent-box">
-          <small>
-            "By clicking you confirm that your choice is __non changeable__. You can increase your
-            position, never decrease it. You cannot bet to multiple sides, either."
-          </small>
+          <p4>
+            By clicking you confirm that your choice is <u>non changeable</u>. You can increase your
+            position, never decrease it. You cannot bet to multiple sides, either.
+          </p4>
           <div style="height: 40px;">
             <CheckBox bind:checked={agreed} checkBoxLabel="I understand" />
           </div>
@@ -428,6 +443,17 @@
           <button
             on:click={async () => {
               if (Number(betValue) > $user.userInfo.gems) {
+                if (betMode == 'left') {
+                  preBet.choiceName = $betCache[id].options[0];
+                } else {
+                  preBet.choiceName = $betCache[id].options[1];
+                }
+
+                preBet.betId = $betCache[id].rowId;
+                preBet.totalPreBet = Number(betValue);
+                preBet.totalDeposit = Math.ceil(preBet.totalPreBet - $user.userInfo.gems);
+                preBet = structuredClone(preBet);
+                console.log(preBet);
                 depositModal = true;
               } else {
                 if (betMode == 'left') {
@@ -468,7 +494,7 @@
             id="submit">Submit</button
           >
           <ModalTest bind:showModal={depositModal}>
-            <Deposit />
+            <Deposit bind:preBetObj={preBet} />
           </ModalTest>
         {/if}
       </div>
@@ -476,7 +502,7 @@
   </div>
 </ModalTest>
 
-<div id="test-container">
+<div id="betContainer">
   <div id="title">
     {#if id != null && $betCache != null && id in $betCache}
       <h3>{$betCache[id].title}</h3>
@@ -509,8 +535,8 @@
             out:fly>+{betData.left.change}</p6
           >/
         {/if}
-        <p6 data-tooltip="Test" class="bet-left-amount">
-          {betData.left.gems}
+        <p6 class="bet-left-amount">
+          {betData.left.gems}<icon>diamond</icon>
         </p6>
       </div>
       <p4></p4>
@@ -526,7 +552,7 @@
             out:fly>+{betData.right.change}</p6
           >
         {/if}
-        <p6 class="bet-right-amount">{betData.right.gems}</p6>
+        <p6 class="bet-right-amount">{betData.right.gems}<icon>diamond</icon></p6>
       </div>
       <div class="image-holder right">
         <div class="name-holder right">
@@ -543,53 +569,60 @@
         </div>
       </div>
     </div>
-    <div id="middle">
-      <div class="middle-data left">
-        <div class=" flex flex-col">
-          <p4 use:useTooltip={'Users betting for Name1'}>{betData.left.totalBetters}</p4>
-          <p3>Num. Of Betters</p3>
+    {#if id}
+      <div id="middle">
+        <div class="middle-data left">
+          <div class=" flex flex-col">
+            <p4 use:useTooltip={`Users betting for ${$betCache[id].options[0]}`}
+              >{betData.left.totalBetters}</p4
+            >
+            <p3>Num. Of Betters</p3>
+          </div>
+          <div class="flex flex-col">
+            <p4
+              use:useTooltip={'This is the amount of gems you get for each gem put in. For example 1:2 would be 2 for every 1'}
+              >1:{betData.left.returnRate}</p4
+            >
+            <p3>Return Ratio</p3>
+          </div>
+          <div class="flex flex-col">
+            <p4 class="largest-bet" use:useTooltip={`Largest bet on ${$betCache[id].options[0]}`}>
+              {#if betData.left.topBet != null}
+                {betData.left.topBet.gemsBet}<icon>diamond</icon>
+              {:else}
+                --
+              {/if}
+            </p4>
+            <p3>Largest Bet</p3>
+          </div>
         </div>
-        <div class="flex flex-col">
-          <p4 use:useTooltip={'Return ratio'}>1:{betData.left.returnRate}</p4>
-          <p3>Return Ratio</p3>
-        </div>
-        <div class="flex flex-col">
-          <p4 use:useTooltip={'Largest bet on Name1'}>
-            {#if betData.left.topBet != null}
-              {betData.left.topBet.gemsBet}
-            {:else}
-              --
-            {/if}
-          </p4>
-          <p3>Largest Bet</p3>
+
+        <div class="middle-data right">
+          <div class="flex flex-col">
+            <p4 class="largest-bet">
+              {#if betData.right.topBet != null}
+                {betData.right.topBet.gemsBet} <icon>diamond</icon>
+              {:else}
+                --
+              {/if}
+            </p4>
+
+            <p3>Largest Bet</p3>
+          </div>
+
+          <div class="flex flex-col">
+            <p4>1:{betData.right.returnRate}</p4>
+            <p3>Return Ratio</p3>
+          </div>
+
+          <div class="flex flex-col">
+            <p4>{betData.right.totalBetters}</p4>
+
+            <p3>Num. Of Betters</p3>
+          </div>
         </div>
       </div>
-
-      <div class="middle-data right">
-        <div class="flex flex-col">
-          <p4>
-            {#if betData.right.topBet != null}
-              {betData.right.topBet.gemsBet}
-            {:else}
-              --
-            {/if}
-          </p4>
-
-          <p3>Largest Bet</p3>
-        </div>
-
-        <div class="flex flex-col">
-          <p4>1:{betData.right.returnRate}</p4>
-          <p3>Return Ratio</p3>
-        </div>
-
-        <div class="flex flex-col">
-          <p4>{betData.right.totalBetters}</p4>
-
-          <p3>Num. Of Betters</p3>
-        </div>
-      </div>
-    </div>
+    {/if}
     <div id="lower">
       {#if betData.meta.bettingClosed}
         <button class="bet-button left closed">Betting Closed</button>
@@ -649,13 +682,13 @@
           {#key betData.left.topBet.name}
             <div
               class="wrapper"
-              use:useTooltip={'Largest bet on name1'}
+              use:useTooltip={`Largest bet on ${$betCache[id].options[0]}`}
               in:slide={{ x: -70, opacity: 0, delay: 600 }}
               id="top-comment"
             >
               <p4
-                >Largest bet:
-                {betData.left.topBet.gemsBet} gems
+                >Largest Bet:
+                {betData.left.topBet.gemsBet}<icon>diamond</icon>
               </p4>
 
               <div class="event-gems">
@@ -681,8 +714,8 @@
               id="pinned-bet"
             >
               <p4
-                >Featured bet:
-                {betData.left.pinnedBet.gemsBet}
+                >Featured Bet:
+                {betData.left.pinnedBet.gemsBet}<icon>diamond</icon>
               </p4>
 
               <div class="event-gems">
@@ -710,7 +743,7 @@
             >
               <p4
                 >Most Recent Bet:
-                {betData.left.latestBet.gemsBet}
+                {betData.left.latestBet.gemsBet}<icon>diamond</icon>
               </p4>
               <div class="event-gems">
                 <p3 class="better-name"
@@ -743,7 +776,7 @@
         {#if betData.right.topBet != null}
           {#key commentMeta.right.topBet}
             <div
-              use:useTooltip={'Largest bet on name1'}
+              use:useTooltip={`Largest bet on ${$betCache[id].options[1]}`}
               in:fly={{ x: 70, opacity: 0, delay: 600 }}
               id="top-comment"
               class="wrapper"
@@ -751,7 +784,7 @@
               <p4
                 >Largest Bet:
 
-                <p3>{betData.right.topBet.gemsBet}</p3>
+                <p3>{betData.right.topBet.gemsBet}<icon>diamond</icon> </p3>
               </p4>
               <div class="event-gems">
                 <p3 class="better-name"
@@ -772,8 +805,8 @@
               class="wrapper"
             >
               <p4
-                >Featured bet:
-                <p3>{betData.right.pinnedBet.gemsBet}</p3>
+                >Featured Bet:
+                <p3>{betData.right.pinnedBet.gemsBet}<icon>diamond</icon> </p3>
               </p4>
 
               <div class="event-gems">
@@ -796,7 +829,7 @@
             >
               <p4
                 >Most Recent Bet:
-                {betData.right.latestBet.gemsBet}
+                {betData.right.latestBet.gemsBet}<icon>diamond</icon>
               </p4>
 
               <div class="event-gems">
@@ -882,7 +915,7 @@
     justify-content: center;
   }
   .events-log div.wrapper {
-    border: 0.1vw solid black;
+    border: 0.1vw solid var(--HighlightTone2);
     flex-direction: column;
     width: 100%;
     height: 8.5vh;
@@ -903,14 +936,17 @@
   #events-container {
     margin: 5vh;
     min-height: 27vh;
-    border: 0.2vh solid red;
     display: flex;
     justify-content: space-between;
   }
-  #test-container {
+  #betContainer {
     overflow: hide;
     width: 97vw;
+    padding-right: 1.5vw;
+    padding-left: 1.5vw;
     min-height: 120vh;
+    background-color: var(--BackTone0);
+    color: var(--TextColor);
   }
   #container {
     width: 100%;
@@ -984,8 +1020,8 @@
   }
   .bet-left-float {
   }
+
   .bet-left-amount {
-    color: blue;
     border-bottom: 0.5vh solid blue;
   }
   .bet-right-amount {
@@ -1052,7 +1088,7 @@
     height: 7vh;
     font-size: 2vw;
     text-align: center;
-    border: 0.2vh solid black;
+    border: 0.2vh solid var(--HighlightTone2);
   }
 
   .bet-button.closed:hover {
@@ -1104,7 +1140,7 @@
   #left-bump {
     width: fit-content;
     margin-left: auto;
-    background-image: linear-gradient(to right, blue, red);
+    background-image: linear-gradient(to right, blue, 3ed);
     color: transparent;
     background-clip: text;
   }
@@ -1134,9 +1170,11 @@
     width: 60vw;
     min-height: 70vh;
     overflow: hidden;
-    margin: 10px;
+    padding: 10px;
     align-content: center;
     justify-content: center;
+    background-color: var(--BackTone1);
+    color: var(--TextColor);
   }
   .bet-selection {
     display: grid;
@@ -1199,8 +1237,14 @@
     align-items: center;
     width: 100%;
     gap: 10px;
+    justify-content: center;
+    font-family: monospace;
   }
   .img {
     overflow: hidden;
+  }
+  .largest-bet {
+    display: flex;
+    justify-content: center;
   }
 </style>

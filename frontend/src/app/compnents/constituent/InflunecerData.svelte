@@ -1,7 +1,7 @@
 <script>
   import { callAPIGet, sleep } from '@app/lib/consts';
   import { addToBetCache, betCache, cacheData } from '@app/lib/store';
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
 
   import * as echarts from 'echarts';
 
@@ -32,39 +32,28 @@
         levels: [
           {
             depth: 0,
-            itemStyle: {
-              color: '#ff949e',
-            },
+            itemStyle: {},
             lineStyle: {
-              color: 'source',
               opacity: 0.6,
             },
           },
           {
             depth: 1,
-            itemStyle: {
-              color: '#b3cde3',
-            },
+            itemStyle: {},
             lineStyle: {
-              color: 'source',
               opacity: 0.6,
             },
           },
           {
             depth: 2,
-            itemStyle: {
-              color: '#acdba5',
-            },
+            itemStyle: {},
             lineStyle: {
-              color: 'source',
               opacity: 0.6,
             },
           },
           {
             depth: 3,
-            itemStyle: {
-              color: '#beabd4',
-            },
+            itemStyle: {},
             lineStyle: {
               color: 'source',
               opacity: 0.6,
@@ -140,6 +129,7 @@
     if (minTime != null) {
       result[minTime / 1000] = null;
     }
+
     result[time] = null;
     a.forEach((x) => {
       result[x.time] = null;
@@ -147,7 +137,9 @@
 
     b.forEach((x) => {
       if (result[x.time] != null) {
-        result[x.time] += x.sum;
+        if (x.sum > result[x.time]) {
+          result[x.time] = x.sum;
+        }
       } else {
         result[x.time] = x.sum;
       }
@@ -166,7 +158,7 @@
   let mainData = [];
   async function main(dom) {
     let data = await getMainData();
-    stacked = echarts.init(dom);
+    stacked = echarts.init(dom, 'dark');
     stacked.setOption(data);
   }
   async function getMainData(filter = null) {
@@ -238,11 +230,13 @@
       let cloned = structuredClone(template);
       let clonedData = structuredClone(otherData);
       roolSum(output[x]);
+      console.log(output[x]);
       let quantized = quantize(clonedData, output[x], filter);
       cloned.name = x;
       cloned.data = quantized;
       stackedChart.series.push(cloned);
 
+      console.log(quantized);
       promoTotals[x] = Math.floor(quantized[quantized.length - 1][1]);
     });
 
@@ -350,7 +344,7 @@
     data.push({ name: 'Total' });
     sankeyOptions.series[0].data = data;
     sankeyOptions.series[0].links = result;
-    sankeyChart = echarts.init(node);
+    sankeyChart = echarts.init(node, 'dark');
     sankeyChart.setOption(sankeyOptions);
   }
   let twentyFour = 0;
@@ -446,13 +440,17 @@
       barOptions.series.push(template);
       //console.log(template);
     });
-    bar = echarts.init(node);
+    bar = echarts.init(node, 'dark');
     bar.setOption(barOptions);
   }
   onMount(async () => {
     calculateStatistics();
   });
-
+  onDestroy(async () => {
+    sankeyChart.clear();
+    bar.clear();
+    stacked.clear();
+  });
   window.onresize = function () {
     //console.log('resize');
     sankeyChart.resize();
@@ -609,7 +607,7 @@
     align-items: center;
     text-align: center;
     gap: 10px;
-    border: 1px solid black;
+    border: 1px solid var(--HighlightTone1);
   }
   .statistics > p2 {
     font-size: 2vw;
@@ -645,16 +643,16 @@
     margin-bottom: 10vw;
   }
   th {
-    border: 1px solid black !important;
+    border: 1px solid var(--HighlightTone1) !important;
     margin: 0px;
     padding: 0px;
     text-align: left;
   }
   td {
-    border-bottom: 1px solid black !important;
+    border-bottom: 1px solid var(--HighlightTone2) !important;
   }
   tr:nth-child(even) {
-    background-color: #fefefe;
+    background-color: var(--BackTone2);
   }
   #chart-contaienr {
     display: flex;
