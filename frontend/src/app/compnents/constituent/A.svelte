@@ -23,6 +23,6 @@
     all: inherit;
     cursor: grab;
     border: none;
-    outline: none;
+    display: inline;
   }
 </style>

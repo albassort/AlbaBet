@@ -9,7 +9,7 @@
   import WithdrawalModal from './WithdrawalModal.svelte';
   import DepositTable from './DepositTable.svelte';
   import TableContainer from './constituent/TableContainer.svelte';
-  import { callAPIPost } from '@app/lib/consts';
+  import { callAPIPost, changePage } from '@app/lib/consts';
   let donutOption = {
     tooltip: {
       trigger: 'item',
@@ -100,10 +100,12 @@
   let totalInBets = 0;
   let lifetimeBets = 0;
   function getTotalDeposit() {
-    let result = { pending: 0, refund: 0, won: 0, lost: 0 };
+    let result = { pending: 0, refund: 0, win: 0, lost: 0 };
+    console.lo;
     Object.keys($user.userInfo.matchOutcomes).forEach((key) => {
       let obj = $user.userInfo.matchOutcomes[key];
       console.log(obj);
+
       result[obj[1]] += obj[0];
     });
     donutOption.series[0].data.length = 0;
@@ -122,9 +124,9 @@
     donut.setOption(donutOption);
 
     totalLost = result.lost;
-    totalWon = result.won;
+    totalWon = result.win;
     totalInBets = result.pending;
-    lifetimeBets = totalWon + totalLost + totalInBets;
+    lifetimeBets = totalWon + totalLost + totalInBets + result.refund;
   }
 
   let unsub = () => {};
@@ -158,6 +160,9 @@
   // for ESM environment, need to import modules as:
   // import bb, {donut} from "billboard.js";
   onMount((x) => {
+    if (!$user.set) {
+      changePage('/');
+    }
     let location = new URL(window.location);
     let place = location.searchParams.get('view');
 
@@ -222,201 +227,237 @@
   }
 </script>
 
-<div id="main">
-  <div id="sidebar">
-    <button
-      on:click={() => {
-        shown = show.OVERVIEW;
-        setParams('OVERVIEW');
-      }}>Overview</button
-    >
-    <button
-      on:click={() => {
-        setParams('INFLUENCER');
-        shown = show.Influencer;
-      }}>Influencer</button
-    >
+{#if $user.set}
+  <div id="main">
+    <div id="sidebar">
+      <button
+        on:click={() => {
+          shown = show.OVERVIEW;
+          setParams('OVERVIEW');
+        }}>Overview</button
+      >
+      <button
+        on:click={() => {
+          setParams('INFLUENCER');
+          shown = show.Influencer;
+        }}>Influencer</button
+      >
 
-    <button
-      on:click={() => {
-        setParams('BETS');
-        shown = show.BETS;
-      }}>Bet History</button
-    >
-    <button
-      on:click={() => {
-        setParams('DEPOSIT');
-        shown = show.DEPOSIT;
-      }}>Deposit</button
-    >
+      <button
+        on:click={() => {
+          setParams('BETS');
+          shown = show.BETS;
+        }}>Bet History</button
+      >
+      <button
+        on:click={() => {
+          setParams('DEPOSIT');
+          shown = show.DEPOSIT;
+        }}>Deposit</button
+      >
 
-    <button
-      on:click={() => {
-        setParams('WITHDRAWAL');
-        shown = show.WITHDRAWAL;
-      }}>Withdrawal</button
-    >
+      <button
+        on:click={() => {
+          setParams('WITHDRAWAL');
+          shown = show.WITHDRAWAL;
+        }}>Withdrawal</button
+      >
 
-    <button
-      on:click={() => {
-        setParams('IDVerification');
-        shown = show.IDVerification;
-      }}>Verify Id</button
-    >
+      <button
+        on:click={() => {
+          setParams('IDVerification');
+          shown = show.IDVerification;
+        }}>Verify Id</button
+      >
 
-    <button
-      on:click={() => {
-        shown = show.WITHDRAWAL;
-      }}>Contact Support</button
-    >
-  </div>
-  <div id="container">
-    {#if shown == show.OVERVIEW}
-      <div id="body">
-        <div id="Name-Holder">
-          {#if $user}
-            <h2>Hello {$user.userInfo.displayName}!</h2>
-          {/if}
-        </div>
-        <div id="content">
-          <div use:getTotalDeposit id="donut" />
-          <div id="top-stats">
-            <div>
-              <p2>Account Creation Time</p2>
-              {#if $user}
-                <p3> {formatTime($user.userInfo.accountCreationTime)} </p3>
-              {/if}
-            </div>
+      <button
+        on:click={() => {
+          shown = show.WITHDRAWAL;
+        }}>Contact Support</button
+      >
+    </div>
+    <div id="container">
+      {#if shown == show.OVERVIEW}
+        <div id="body">
+          <div id="Name-Holder">
+            {#if $user}
+              <h2>Hello {$user.userInfo.displayName}!</h2>
+            {/if}
+          </div>
+          <div id="content">
+            <div use:getTotalDeposit id="donut" />
+            <div id="top-stats">
+              <div>
+                <p2>Account Creation Time</p2>
+                {#if $user}
+                  <p3> {formatTime($user.userInfo.accountCreationTime)} </p3>
+                {/if}
+              </div>
 
-            <div>
-              <p2>Id Verified</p2>
-              {#if user}
-                <p3> {$user.userInfo.idVerified} </p3>
-              {/if}
-            </div>
-            <div>
-              <p2>Lifetime bets</p2>
-              <p3>{lifetimeBets} </p3>
-            </div>
-            <div>
-              <p2>Total withdrawals</p2>
-              <p3> </p3>
-            </div>
+              <div>
+                <p2>Id Verified</p2>
+                {#if user}
+                  <p3> {$user.userInfo.idVerified} </p3>
+                {/if}
+              </div>
+              <div>
+                <p2>Lifetime bets</p2>
+                <p3>{lifetimeBets} </p3>
+              </div>
+              <div>
+                <p2>Total withdrawals</p2>
+                <p3> </p3>
+              </div>
 
-            <div>
-              <p2>Total Deposits</p2>
-              <p3> </p3>
-            </div>
-            <div>
-              <p2>Total Won From Bets</p2>
-              <p3 id="won">
-                {totalWon}
-              </p3>
-            </div>
-            <div>
-              <p2>Currently in bets</p2>
-              <p3 id="betting">{totalInBets}</p3>
-            </div>
+              <div>
+                <p2>Total Deposits</p2>
+                <p3> </p3>
+              </div>
+              <div>
+                <p2>Total Won From Bets</p2>
+                <p3 id="won">
+                  {totalWon}
+                </p3>
+              </div>
+              <div>
+                <p2>Currently in bets</p2>
+                <p3 id="betting">{totalInBets}</p3>
+              </div>
 
-            <div>
-              <p2>Total Lost</p2>
-              <p3 id="lost"> {totalLost} </p3>
+              <div>
+                <p2>Total Lost</p2>
+                <p3 id="lost"> {totalLost} </p3>
+              </div>
             </div>
           </div>
-        </div>
 
-        <div use:doStackedChart id="linePoint" />
-      </div>
-    {:else if shown == show.DEPOSIT}
-      <DepositTable />
-    {:else if shown == show.WITHDRAWAL}
-      <WithdrawalTable />
-    {:else if shown == show.BETS}
-      <table style="width : 100%">
-        <thead>
-          <tr>
-            <th>Match</th>
-            <th>Event</th>
-            <th>Gems</th>
-            <th>Outcome</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each Object.entries($user.userInfo.matchOutcomes) as [key, val]}
+          <div use:doStackedChart id="linePoint" />
+        </div>
+      {:else if shown == show.DEPOSIT}
+        <DepositTable />
+      {:else if shown == show.WITHDRAWAL}
+        <WithdrawalTable />
+      {:else if shown == show.BETS}
+        <table style="width : 100%">
+          <thead>
             <tr>
-              <td style="max-width: 20%">
-                <A href="/match?matchid={key}">
-                  <u style="cursor: grabbing">
-                    {val[2].split(' at ')[0]}
-                  </u>
-                </A>
-              </td>
-              <td style="max-width: 20%">{val[2].split(' at ')[1]}</td>
-              <td style="width: 5%">{val[0]}</td>
-              <td>{val[1]}</td>
+              <th>Match</th>
+              <th>Event</th>
+              <th>Gems</th>
+              <th>Outcome</th>
             </tr>
-          {/each}
-        </tbody>
-      </table>
-    {:else if shown == show.IDVerification}
-      <div style="margin:2vw; display: flex; flex-direction: column;">
-        <h1>Id Verification</h1>
-        <p1>
-          In order to allow smooth and legal operations, and to protect teenagers and other young
-          people, we require ID verification in order to allow the purchase of cryptocurrency using
-          gems.
-        </p1>
+          </thead>
+          <tbody>
+            {#each Object.entries($user.userInfo.matchOutcomes) as [key, val]}
+              <tr>
+                <td style="max-width: 20%">
+                  <A href="/match?matchid={key}">
+                    <u style="cursor: grabbing">
+                      {val[2].split(' at ')[0]}
+                    </u>
+                  </A>
+                </td>
+                <td style="max-width: 20%">{val[2].split(' at ')[1]}</td>
+                <td style="width: 5%">{val[0]}</td>
+                <td>{val[1]}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      {:else if shown == show.IDVerification}
+        <div style="margin:2vw; display: flex; flex-direction: column;">
+          <h1>Id Verification</h1>
+          <p1>
+            In order to allow smooth and legal operations, and to protect teenagers and other young
+            people, we require ID verification in order to allow the purchase of cryptocurrency
+            using gems.
+          </p1>
 
-        <br />
-        <p1>
-          In accordance with consumer privacy, we do not store <u>Any User Identification</u>
-          after verification.
-        </p1>
-        <br />
-        <p1>See <A href="/FAQ"><a href="/FAQ">The FAQ</a></A> for more information</p1>
-        <form s>
-          <div>
+          <br />
+          <p1>
+            In accordance with consumer privacy, we do not store <u>Any User Identification</u>
+            after verification.
+          </p1>
+          <br />
+          <p1>See <A href="/FAQ"><a href="/FAQ">The FAQ</a></A> for more information</p1>
+          <div class="mid-break"></div>
+          <div
+            style="display: flex; justify-content: space-between; margin-left: 10%; margin-right: 10%;"
+          >
             <div>
-              <label for="front">
-                <h1>Id front</h1>
-              </label>
-              <input
-                id="front"
-                on:change={(event) => handleFileUpload('imageFront', event)}
-                required
-                type="file"
-                accept="image/*"
-              />
+              <p2>Some examples of valid ID include the following</p2>
+              <ul>
+                <li>Passport</li>
+                <li>Local/Country Identification</li>
+                <li>Drivers License</li>
+                <li>etc. Any legal identifying document</li>
+              </ul>
             </div>
             <div>
-              <label for="back">
-                <h1>Id Back</h1>
-              </label>
-              <input
-                on:change={(event) => handleFileUpload('imageBack', event)}
-                required
-                id="back"
-                type="file"
-                accept="image/*"
-              />
+              <p2>As long as it meets the following criteria</p2>
+              <ul>
+                <li>Is not expired</li>
+                <li>Has a valid recent photo of you</li>
+                <li>Has your First name, Last name, Date of Birth, and, Address</li>
+              </ul>
             </div>
           </div>
-          <br />
-          <button
-            style="margin-top: 2vw; width: 15vw"
-            on:click={(e) => {
-              e.preventDefault();
-              console.log(images.imageFront.length + images.imageBack.length);
-              callAPIPost('idverification', images);
-            }}>Submit</button
-          >
-        </form>
-      </div>
-    {:else if shown == show.Influencer}
-      <InflunecerData></InflunecerData>
-    {/if}
+          <p2>Non-English Identification may take a bit longer due to translation and research.</p2>
+          <div class="mid-break"></div>
+          <form>
+            <div id="id-photo">
+              <div class="input-holder">
+                <h2>
+                  Id Front<icon>publish</icon>
+                </h2>
+
+                {#if images.imageFront != null}
+                  <img class="preview-images" alt="front-image" src={images.imageFront} />
+                {/if}
+                <input
+                  id="front"
+                  on:change={(event) => handleFileUpload('imageFront', event)}
+                  required
+                  type="file"
+                  accept="image/*"
+                />
+              </div>
+
+              <div class="input-holder">
+                <h2>
+                  Id Back
+
+                  <icon>publish</icon>
+                  {#if images.imageBack != null}
+                    <img class="preview-images" alt="back-image" src={images.imageBack} />
+                  {/if}
+                </h2>
+                <input
+                  on:change={(event) => handleFileUpload('imageBack', event)}
+                  required
+                  id="back"
+                  type="file"
+                  accept="image/*"
+                />
+              </div>
+            </div>
+            <br />
+            <button
+              style="margin-top: 2vw; width: 15vw"
+              on:click={(e) => {
+                e.preventDefault();
+                console.log(images.imageFront.length + images.imageBack.length);
+                callAPIPost('idverification', images);
+              }}>Submit</button
+            >
+          </form>
+        </div>
+      {:else if shown == show.Influencer}
+        <InflunecerData></InflunecerData>
+      {/if}
+    </div>
   </div>
-</div>
+{/if}
 
 <style>
   :root {
@@ -520,5 +561,37 @@
   }
   th {
     text-align: left;
+  }
+  input[type='file'] {
+    background-color: var(--HighlightTone0);
+    position: absolute;
+    height: 100px;
+    opacity: 0;
+  }
+  .input-holder {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    text-align: center;
+    align-items: center;
+    width: 100%;
+    min-height: 100px;
+    background-color: var(--BackTone1);
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+  .input-holder icon {
+    align-self: center;
+  }
+  #id-photo {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .preview-images {
+    display: block;
+    max-width: 400px;
+    max-height: 400x;
+    overflow: hidden;
   }
 </style>

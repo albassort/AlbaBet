@@ -24,19 +24,25 @@
   }
 </script>
 
-<div role="presentation" on:click={() => copy()} id="container">
-  <div id="icon">
-    {#if showCopy}
-      <FileCopyAltSolid />
-    {:else}
-      <CheckOutline color="var(--GreenTone1)" />
-    {/if}
+<div id="container2">
+  <div role="presentation" on:click={() => copy()} id="container">
+    <div id="icon">
+      {#if showCopy}
+        <FileCopyAltSolid />
+      {:else}
+        <CheckOutline color="var(--GreenTone1)" />
+      {/if}
+    </div>
+    <br />
+    <copyable>{truncate(text)}</copyable>
   </div>
-  <br />
-  <copyable>{truncate(text)}</copyable>
 </div>
 
 <style>
+  #container2 {
+    display: inline-block;
+    vertical-align: middle;
+  }
   :global(#icon svg) {
     stroke-dasharray: 400;
     stroke-dashoffset: 400;
@@ -46,11 +52,14 @@
   #icon {
     margin-top: auto;
     margin-bottom: auto;
-    height: 1em;
-    width: 1em;
+    height: 2ch;
+    width: 2ch;
+    vertical-align: middle;
   }
 
   #container {
+    padding-left: 2ch;
+    padding-right: 2ch;
     all: initial;
     color: var(--TextColor);
     height: 100%;
@@ -60,7 +69,8 @@
     font-size: 80%;
     display: flex;
     justify-content: center;
-    width: 100%;
+    width: fit-content;
+    font-size: 1em;
   }
   #container:hover {
     cursor: grabbing;

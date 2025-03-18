@@ -1,0 +1,96 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+@tailwind variants;
+
+@layer base {
+  html,
+  body {
+  }
+}
+@keyframes draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+small {
+  font-weight: bold;
+
+  font-size: 10px;
+}
+
+.mid-break {
+  height: 1px;
+  border-top: 1px solid var(--SpacerTone);
+  margin-top: 1rem;
+  margin-bottom: 1rem;
+}
+
+bold {
+  font-weight: bold;
+}
+body {
+  padding: 0px;
+  margin: 0px;
+}
+
+button {
+  all: initial;
+  color: var(--TextColor);
+  border: 2px solid var(--BackTone1);
+  background-color: var(--BackTone3);
+
+  text-align: center;
+  transition: background-color, 100ms;
+
+  padding: 0.5vw;
+}
+button:hover {
+  cursor: grab;
+  background-color: var(--HighlightTone2);
+}
+button:active {
+  background-color: var(--HighlightTone1);
+}
+
+.flex-row {
+  display: flex;
+}
+
+select {
+  color: var(--TextColor);
+  background: var(--BackTone1);
+  border: 2px solid var(--HighlightTone2);
+}
+h1, h2, h3, h4, h5, h6 {
+   font-family: "Oswald", serif; 
+}
+icon {
+  display: inline-block;
+  font-family: 'Material Icons';  /* Use the correct font */
+  vertical-align: middle;
+  font-size: 1em;
+
+}
+input{
+  background-color : var(--BackTone1);
+  border : 1px solid var(--HighlightTone1);
+  color: var(--TextColor)
+}
+*:focus-visible {
+  border: 2px solid blue; }
+
+input::placeholder{
+
+  color: var(--PlaceHolderTone)
+}
+
+a{
+  color : var(--HighlightTone2);
+  text-decoration: underline;
+}
+a:visited{
+  color : var(--HighlightTone3);
+  text-decoration: underline;
+}
+

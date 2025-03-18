@@ -35,6 +35,7 @@
     let response = await callAPIPost('deposit', {
       depositMethod: 'BTC',
       amount: amount,
+      preBet: preBetObj,
     });
     console.log(response);
     svg = qrcodeSvg(response.body.address);
@@ -154,8 +155,8 @@
           </div>
           <p3
             >Your purchase of {amount} <icon>diamond</icon> will be issued to your account after
-            <strong>{currentRequest.body.amountBTC}</strong> BTC has been deposited. Do note, to send
-            slightly over the amount to compensate for transaction fees!</p3
+            <Copyable text={currentRequest.body.amountBTC}></Copyable> BTC has been deposited. Do note,
+            to send slightly over the amount to compensate for transaction fees!</p3
           >
           <br />
         {/if}

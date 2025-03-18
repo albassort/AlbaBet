@@ -4,8 +4,14 @@
 </script>
 
 <fieldset class="input-wrapper">
-  <legend class={value ? 'label-shown' : ''}>{placeholder}</legend>
-  <input {...$$restProps} bind:value name={placeholder} {placeholder} />
+  <legend class={value ? 'label-shown' : 'not-shown'}>{placeholder}</legend>
+  <input
+    class={value ? 'label-shown' : 'not-shown'}
+    {...$$restProps}
+    bind:value
+    name={placeholder}
+    {placeholder}
+  />
 </fieldset>
 
 <style>
@@ -35,6 +41,7 @@
     height: 0%;
     visibility: hidden;
     transition: height, font-size, visibility, 75ms;
+    margin-bottom: 15px;
     transition: margin-left, 150ms;
   }
   .input-wrapper legend.label-shown {
@@ -42,9 +49,11 @@
     visibility: visible;
     width: fit-content;
     background-color: transparent;
-    margin-bottom: 15px;
   }
 
+  .input-wrapper input.not-shown {
+    padding-bottom: 11px;
+  }
   .input-wrapper input {
     all: unset;
     font-size: 20px;

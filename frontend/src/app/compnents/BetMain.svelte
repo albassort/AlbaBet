@@ -85,7 +85,7 @@
       bettingClosed: false,
       nowUnix: 0,
       betConcluded: false,
-      betVictor: 0,
+      betVictor: -1,
       commissionPercentage: 0.0,
     },
     left: {
@@ -102,7 +102,6 @@
       pinnedLength: 0,
       topBet: null,
       pinnedPercentage: 0.0,
-      victor: false,
     },
     right: {
       q: [],
@@ -119,7 +118,6 @@
       pinnedLength: 0,
       topBet: null,
       pinnedPercentage: 0.0,
-      victor: false,
     },
   };
 
@@ -244,6 +242,7 @@
             betData.left.totalBetters = obj.localBet.uniqueBetters[0];
             betData.right.totalBetters = obj.localBet.uniqueBetters[1];
             betData.meta.commissionPercentage = obj.localBet.commissionPercentage;
+            betData.meta.betVictor = obj.localBet.winner;
           }
         }
         // console.log(obj.old);
@@ -445,13 +444,17 @@
               if (Number(betValue) > $user.userInfo.gems) {
                 if (betMode == 'left') {
                   preBet.choiceName = $betCache[id].options[0];
+                  preBet.choiceIndex = 1;
                 } else {
+                  preBet.choiceIndex = 2;
                   preBet.choiceName = $betCache[id].options[1];
                 }
 
-                preBet.betId = $betCache[id].rowId;
+                preBet.matchId = $betCache[id].rowId;
                 preBet.totalPreBet = Number(betValue);
                 preBet.totalDeposit = Math.ceil(preBet.totalPreBet - $user.userInfo.gems);
+                preBet.anonymous = anon;
+
                 preBet = structuredClone(preBet);
                 console.log(preBet);
                 depositModal = true;
@@ -507,6 +510,10 @@
     {#if id != null && $betCache != null && id in $betCache}
       <h3>{$betCache[id].title}</h3>
     {/if}
+
+    {#if betData.meta.betVictor == 0}
+      <h1>Refunded!</h1>
+    {/if}
   </div>
   <div id="container">
     <div id="upper">
@@ -524,8 +531,8 @@
           {/if}
         </div>
       </div>
-      <div use:useTooltip={'The amount on the position for Name2'} class="bet left">
-        {#if betData.left.victor}
+      <div use:useTooltip={'Total Gems bet on Name1'} class="bet left">
+        {#if betData.meta.betVictor == 1}
           <p6 class="winner left">WINNER!</p6>
         {/if}
         {#if betData.left.showChange}
@@ -533,7 +540,7 @@
             id="left-bump"
             in:fly={{ delay: 20, x: 0, y: -50, duration: delay, opacity: 0.2 }}
             out:fly>+{betData.left.change}</p6
-          >/
+          >
         {/if}
         <p6 class="bet-left-amount">
           {betData.left.gems}<icon>diamond</icon>
@@ -542,7 +549,7 @@
       <p4></p4>
       <p4 id="vs">V.S</p4>
       <div class="bet right">
-        {#if betData.right.victor}
+        {#if betData.meta.betVictor == 2}
           <p6 class="winner right">WINNER!</p6>
         {/if}
         {#if betData.right.showChange}
@@ -849,6 +856,11 @@
 </div>
 
 <style>
+  @property --p {
+    syntax: '<degree>';
+    inherits: false;
+    initial-value: 10%;
+  }
   @keyframes winner {
     0% {
       --p: 0%;
@@ -935,7 +947,7 @@
   }
   #events-container {
     margin: 5vh;
-    min-height: 27vh;
+    min-height: 2kvh;
     display: flex;
     justify-content: space-between;
   }
@@ -997,8 +1009,9 @@
     gap: 10px;
   }
   p6 {
-    font-size: 3vw;
+    font-size: 2.2vw;
     font-family: monospace;
+    font-weight: bold;
   }
   #vs {
     margin-top: 10%;
@@ -1140,7 +1153,7 @@
   #left-bump {
     width: fit-content;
     margin-left: auto;
-    background-image: linear-gradient(to right, blue, 3ed);
+    background-image: linear-gradient(to right, blue, red);
     color: transparent;
     background-clip: text;
   }
@@ -1154,7 +1167,7 @@
     color: transparent;
     background-clip: text;
     animation-name: winner;
-    animation-duration: 1s;
+    animation-duration: 3s;
     animation-timing-function: linear;
     animation-iteration-count: infinite;
     transition: --p, 200ms;
@@ -1227,6 +1240,7 @@
     text-align: center;
     justify-content: center;
     font-size: 2.2vh;
+    flex-direction: column;
   }
   #title * {
     margin: 0px;

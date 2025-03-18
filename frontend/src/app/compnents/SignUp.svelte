@@ -1,7 +1,7 @@
 <script>
   //TODO: STYLE SHEET WORKS UP TO 220%. MAKE 300% COMPLIANT
 
-  import InputText from './constituent/InputText.svelte';
+  import InputBase from './constituent/InputBase.svelte';
   import InputNumber from './constituent/InputNumber.svelte';
   import CheckBox from './constituent/CheckBox.svelte';
   import BTC from '@assets/btc.png';
@@ -238,16 +238,16 @@
 </script>
 
 <div id="container">
-  <b>Signup With Email</b>
+  <h3 style="margin-top : 0px">Signup With Email</h3>
   <form id="submitty">
     <InputTextCriteria
-      bind:text={loginData.username}
+      bind:value={loginData.username}
       required={true}
       criteria={criteriaUserName}
       placeholder="Username"
     />
     <InputTextCriteria
-      bind:text={loginData.displayName}
+      bind:value={loginData.displayName}
       required={true}
       criteria={criteriaDisplayName}
       placeholder="Display Name"
@@ -255,21 +255,20 @@
     <div class="horizontal">
       <div>
         <InputTextCriteria
-          bind:text={loginData.password}
+          bind:value={loginData.password}
           autocomplete="password"
           required={true}
-          password={true}
+          type="password"
           criteria={criteriaPassword}
           placeholder="Password"
         />
       </div>
       <div>
         <InputTextCriteria
-          bind:text={passwordConfirm}
+          bind:value={passwordConfirm}
           autocomplete="password"
           type="password"
           required={true}
-          password={true}
           criteria={criteriaPasswordConfirm}
           placeholder="Confirm Password"
         />
@@ -277,7 +276,7 @@
     </div>
 
     <InputTextCriteria
-      bind:text={loginData.email}
+      bind:value={loginData.email}
       type="email"
       required={true}
       autocomplete="email"
@@ -286,17 +285,13 @@
     />
 
     <div class="mid-break" />
-    <div style="margin-bottom: 1vw">
-      <small
-        >In order to withdrawal Gems, you must provide identification and proof of residency.
-      </small>
-      <br />
-      <small>Would you like to provide your personal information now, or later?</small>
-    </div>
-    <div class="horizontal-check">
-      <CheckBox bind:checked={formData.providePersonalInfo} checkBoxLabel="Provide Info Now" />
-    </div>
-    <select bind:value={formData.country} id="countrypick" placeholder="" data-live-search="true">
+    <select
+      required
+      bind:value={formData.country}
+      id="countrypick"
+      placeholder=""
+      data-live-search="true"
+    >
       <option value="Afghanistan" data-code="AF">Afghanistan</option>
       <option value="Åland Islands" data-code="AX">Åland Islands</option>
       <option value="Albania" data-code="AL">Albania</option>
@@ -555,62 +550,11 @@
       <option value="Zimbabwe" data-code="ZW">Zimbabwe</option>
     </select>
 
-    {#if formData.providePersonalInfo}
-      <div class="personal">
-        <div class="horizontal-three">
-          {#if formData.country === 'US'}
-            <div>
-              <InputText required={true} bind:text={formData.zipcode} placeholder="Zipcode" />
-            </div>
-            <div>
-              <InputText
-                required={true}
-                bind:text={formData.city}
-                disabled={true}
-                placeholder="City"
-              />
-            </div>
-            <div>
-              <InputText
-                required={true}
-                bind:text={formData.state}
-                disabled={true}
-                placeholder="State"
-              />
-            </div>
-          {:else}
-            <div>
-              <InputText required={true} bind:text={formData.zipcode} placeholder="Zipcode" />
-            </div>
-            <div>
-              <InputText required={true} bind:text={formData.city} placeholder="City" />
-            </div>
-            <div>
-              <InputText required={true} bind:text={formData.state} placeholder="State" />
-            </div>
-          {/if}
-        </div>
+    <label for="dob">Date Of Birth</label>
+    <input required id="dob" type="date" />
+    <small>You must be over 18 years old to use this service! </small>
 
-        <div style="">
-          <InputText required={true} bind:text={formData.address} placeholder="Address" />
-        </div>
-        <div class="horizontal">
-          <div>
-            <InputText required={true} placeholder="First Name" />
-          </div>
-          <div>
-            <InputText required={true} placeholder="Last Name" />
-          </div>
-        </div>
-        <label for="dob">Date Of Birth</label>
-        <input id="dob" type="date" />
-        <small>You must be over 18 years old to use this service! </small>
-        <div class="mid-break" />
-      </div>
-    {:else}
-      <div class="mid-break" />
-    {/if}
-
+    <div class="mid-break" />
     <div class="flex flex-col gap-5">
       <div class="horizontal-check">
         <CheckBox checkBoxLabel="Recieve Email Notifications!" />

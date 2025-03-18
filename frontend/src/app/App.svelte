@@ -167,7 +167,7 @@
         {#if $user && $user.set != false}
           <div id="gems">
             <p4
-              >{$user.userInfo.gems}
+              >{$user.userInfo.gems.toFixed(3)}
               <icon>diamond</icon>
             </p4>
           </div>
@@ -190,9 +190,11 @@
                       <UserSolid />
                     </div>
 
-                    <A href="/UserInfo/">
-                      <p6>User Profile</p6>
-                    </A>
+                    <p6>
+                      <A href="/UserInfo/">
+                        <p6>User Profile</p6>
+                      </A>
+                    </p6>
                   </button>
                 </li>
                 <li>
@@ -357,6 +359,8 @@
     border: solid black 1px;
     display: flex;
     justify-content: center;
+
+    background: var(--BackTone0);
   }
   #true-body::after {
     background-color: black;

@@ -1,4 +1,6 @@
 <script>
+  import InputBase from './InputBase.svelte';
+
   export let placeholder;
   export let criteria = {};
   export let text = '';
@@ -38,26 +40,7 @@
 
 <div class="main">
   <div class="input-wrapper {criteria.valid ? 'valid' : ''}  {showInvalid ? 'invalid' : ''}">
-    <label class={text.length != 0 ? 'label-shown' : ''} for={placeholder}>{placeholder}</label>
-    {#if password}
-      <input
-        {...$$restProps}
-        {required}
-        bind:value={text}
-        type="password"
-        name={placeholder}
-        {placeholder}
-      />
-    {:else}
-      <input
-        {...$$restProps}
-        {required}
-        bind:value={text}
-        type="text"
-        name={placeholder}
-        {placeholder}
-      />
-    {/if}
+    <InputBase {...$$restProps} {placeholder} bind:value={text} />
   </div>
   <div class="criteria-box">
     {#each criteria.options as obj, i}
@@ -73,12 +56,11 @@
     display: flex;
     flex-direction: column;
     border: 1px solid black;
-    height: 3rem;
     justify-content: center;
-    padding-right: 0.5rem;
-    border-radius: 8px;
     background: var(--BackTone1);
     color: white;
+    z-index: 999;
+    padding-right: 10px;
   }
   .input-wrapper label {
     margin-left: 0.5rem;
@@ -126,9 +108,9 @@
   }
 
   .input-wrapper.valid {
-    border: 2px solid green;
+    outline: 2px solid green;
   }
   .input-wrapper.invalid {
-    border: 2px solid red;
+    outline: 2px solid red;
   }
 </style>

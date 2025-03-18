@@ -54,10 +54,12 @@ type
     Inquires = 1344155376484089876
     IdVerification = 01345557757058748526 
     MatchEnd = 1345783072968282183
+    SecurityUpdates = 1351238867470127196
   PreBet* = object
     matchId : uint
     choiceIndex : uint
     anonymous : bool 
+  PreBetOutput* = tuple[userRowId : int, matchId : string, gemsBet :uint64, choiceIndex : int64, anonymous :  bool]
 const cryptoWithdrawalMethods* = {BTC}
 ##[
 template NoExceptionRaise(a : untyped) =
@@ -227,7 +229,9 @@ template profile*[T](db : DbCOnn, blockName : string, params : T, body : untyped
   profile db, blockname, params, 0, false:
     body
 
-proc validateDeposits*(client : BTCClient, db : DbConn, a : UserDepositEvent) : Result[int, QBetExceptions] {.gcsafe.} =
+proc validateDeposits*(client : BTCClient, db : DbConn, 
+                      a : UserDepositEvent,
+                      preBetOutput : var seq[PreBetOutput]): Result[int, QBetExceptions] {.gcsafe.} =
   let currentTime = now().utc
   let hours = initDuration(hours = 2)
   if currentTime > a.timeStarted+hours:
@@ -256,6 +260,10 @@ proc validateDeposits*(client : BTCClient, db : DbConn, a : UserDepositEvent) : 
     if a.preBetId.isSome():
 
         let preBet = getRowTyped[DepositPreBet](db, sql"select * from bets.DepositPreBet where RowId = ?", a.preBetId.get()).get()
+        let matchId = getRowTyped[Match](db, sql"select * from bets.match where RowId = ?", preBet.matchId).get().matchId
+
+        preBetOutput.add((a.userRowid, matchId, a.resultGems, preBet.choiceIndex, preBet.anonymous))
+
         profile db, "Allocate prebet", prebet, uint64 UrgentErrors, false:
           let preBetId = allocatePreBet(db, preBet)
           if preBetId.isErr():
@@ -263,9 +271,7 @@ proc validateDeposits*(client : BTCClient, db : DbConn, a : UserDepositEvent) : 
 
     return ok(balanceChange.get())
 
-
-
-proc judgeAllDeposits*(client : BTCClient, db : DbConn) : HashSet[int] {.discardable, gcsafe.} =
+proc judgeAllDeposits*(client : BTCClient, db : DbConn, preBets : var seq[PreBetOutput]) : HashSet[int] {.discardable, gcsafe.} =
   let rows = fastRowsTyped[UserDepositEvent](db, sql"""
     select * from private.UserDepositEvent where finished = false
   """).toSeq().map(x=>x.get())
@@ -287,7 +293,7 @@ proc judgeAllDeposits*(client : BTCClient, db : DbConn) : HashSet[int] {.discard
   var errors : Table[string, seq[int]]
   for row in rows:
     totalGems += row.resultGems
-    let judge = validateDeposits(client, db, row)
+    let judge = validateDeposits(client, db, row, preBets)
     if judge.isOk():
         succeededCount+=1
         totalAwarded += row.resultGems
@@ -322,6 +328,7 @@ proc judgeAllDeposits*(client : BTCClient, db : DbConn) : HashSet[int] {.discard
   insertProfile(db, "Judge Deposits Job", t1, true, true, (discordString, uint64 JobUpdates), over, $jsonData)
 
   return good
+
 proc createWithdrawalInteraction*(db : DbConn, userRowId : int, target : int, gems : uint, depositType = NotCrypto ) : Result[UserWithdrawalEvent, QBetExceptions] =
   let gems = int(gems)
   let targetValidate = getRowTyped[WithdrawalTargets](db, sql"select * from private.WithdrawalTargets where rowid = ? and userRowId = ? and IsActive = true ", target, userRowId)

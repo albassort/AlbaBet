@@ -66,6 +66,7 @@ h1, h2, h3, h4, h5, h6 {
    font-family: "Oswald", serif; 
 }
 icon {
+  display: inline-block;
   font-family: 'Material Icons';  /* Use the correct font */
   vertical-align: middle;
   font-size: 1em;
@@ -77,8 +78,7 @@ input{
   color: var(--TextColor)
 }
 *:focus-visible {
-  border: 2px solid blue;
-}
+  border: 2px solid blue; }
 
 input::placeholder{
 
@@ -93,12 +93,4 @@ a:visited{
   color : var(--HighlightTone3);
   text-decoration: underline;
 }
-input::-webkit-outer-spin-button,
-  input::-webkit-inner-spin-button {
-    -webkit-appearance: none;
-    margin: 0;
-  }
 
-input {
-    -moz-appearance: textfield;
-}

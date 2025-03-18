@@ -22,8 +22,6 @@ import times
 
 const goToHltv = PuppeteerRequest(call: GoToPage, url : "https://hltv.org/matches/" )
 const dumpRequest = PuppeteerRequest(call: DumpPage, includeNetwork : true)
-
-
 const getALlMatchesClick = PuppeteerRequest(call: click, selector : "div.matches-sort-by-toggle:nth-child(2)")
 
 proc scrapeHltv*(db : DbConn, socket : Socket) {.gcsafe.} =
@@ -79,14 +77,15 @@ proc scrapeHltv*(db : DbConn, socket : Socket) {.gcsafe.} =
       let matchName = match.matchEventName 
       let title =  &"{leftName} V.S {rightName} at {matchName}"
 
-      let meta = %* {"Game" : "CS2", "Event" : matchName, "Url" : match.url }
+      let meta = %* {"Game" : "CS2", "Event" : matchName}
       
       let matchId = createNewMatch(db, title, "View match at " & match.url,
                                   @[leftName, rightName], @[formatName(leftName), 
                                   formatName(rightName)], float 5.0, 
                                   int match.timeStart.toUnix(), meta)     
                                   
-      db.exec(sql"insert into scraping.hltvMatches(MatchId, HltvMatchId) VALUES(?, ?)", matchId.get(), match.matchId)
+      db.exec(sql"insert into scraping.hltvMatches(MatchId, HltvMatchId, HltvMatchLink) VALUES(?, ?, ?)", matchId.get(), match.matchId, match.url)
+
     db.exec(sql"COMMIT")
 
     
@@ -299,7 +298,6 @@ proc scrapeLole*(db : DbConn, socket : Socket) {.gcsafe.} =
   db.exec(sql"COMMIT")
 
 when isMainModule:
-
   let socket = newSocket(AF_UNIX,SOCK_SEQPACKET, IPPROTO_IP)
   connectUnix(socket, "../puppeteer/puppeteer.sock")
   let db = makeNewDbConn()

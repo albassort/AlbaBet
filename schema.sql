@@ -166,8 +166,10 @@ create table bets.MatchResult(
     TotalGemsBet decimal not null,
     TotalBetters decimal not null,
     AveragePerBetter decimal not null,
-    TotalGemsBetByCatagory decimal[] not null
+    TotalGemsBetByCatagory decimal[] not null,
+    Judge Integer references private.Users (RowId) not null
 );
+
 create table bets.DepositPreBet(
     --  This is a mirror table for bets.pots
     --  It is seperate because it is critical that pre-bets do not get wrapped into
@@ -179,6 +181,9 @@ create table bets.DepositPreBet(
     ChoiceIndex int not null,
     GemsBet Decimal not null,
     BetId int references bets.Pots (RowId),
+    Anonymous bool default false not null,
+    constraint positivegems check (
+            gemsbet nonymous bool default false not null,
     constraint positivegems check (
             gemsbet >= 1
     ),
@@ -437,7 +442,8 @@ create table private.IdVerificationJudgements(
     RowId serial primary key,
     VerifyId Integer references private.IdVerificationPictures (RowId) not null,
     Time timestamp default UTC(),
-    IsValid bool not null
+    IsValid bool not null,
+    Judge Integer references private.Users (RowId) not null
 );
 
 CREATE OR REPLACE FUNCTION TaxResults(MatchRowId int)
@@ -491,7 +497,8 @@ create table scraping.HltvMatches(
     Time timestamp not null default UTC(),
     MatchId int references bets.Match (RowId) not null unique,
     HltvMatchId int not null,
-    CompletionNotified boolean default false  not null
+    CompletionNotified boolean default false  not null,
+    HltvMatchLink text not null
 );
 create table scraping.LOLETeamLookup(
     RowId SERIAL PRIMARY KEY,
@@ -504,6 +511,7 @@ create table scraping.LOLETeamLookup(
     --TODO: maybe add team info and stuff. Maybe not
 );
 
+--TODO: Merge this table with HltvMatches; the query is too complicated and will become bloated when/if more scraping is ad ded.
 create table scraping.LOlEMatches(
     RowId SERIAL PRIMARY KEY,
     Time timestamp not null default UTC(),
@@ -514,9 +522,7 @@ create table scraping.LOlEMatches(
     GTMatchLink text not null
 );
 
-
 create table Meta.Inquiry(
-
     RowId SERIAL PRIMARY KEY,
     Time Timestamp default UTC() not null,
     UserRowId Integer references private.Users (RowId),
@@ -526,9 +532,16 @@ create table Meta.Inquiry(
     CompleteTime timestamp,
     ParentId Integer references Meta.Inquiry (RowId),
     Category varchar(64) not null,
-    Subject varcha(64) not null,
-    Body Text not null,
+    Subject varchar(64) not null,
+    Body Text not null
 );
+
+create table private.UserNotifications(
+    RowId SERIAL PRIMARY KEY,
+    Subject text not null,
+    Body text not null,
+    Seen bool default false not null
+)
 -- select ChoiceId from bets.Match where MatchId = ? and UserId = ? LIMIT 1;
 --create table bets.PotRegistry(
 --    RowId SERIAL PRIMARY KEY,
@@ -539,31 +552,6 @@ create table Meta.Inquiry(
 --SELECT AllocateBet(RowId, 1, PRIVATE.RAND(2), PRIVATE.Rand(Floor(gems / 100)))
 --FROM   PRIVATE.userdata
 --WHERE  gems != 0;
-SELECT 
-    match.matchid, pots.matchid, ChoiceIndex, outcome, isComplete, sum(gemsbet),
-     CASE 
-        WHEN isComplete THEN 
-        case 
-          when outcome is null then 'ERROR'
-          when outcome = ChoiceIndex then 'WIN'
-          when outcome = 0 then 'REFUND'
-          ELSE 'LOST'
-        end
-        ELSE 'PENDING'
-    END AS output_string 
-  from bets.pots 
-left join bets.match on pots.matchid = match.rowid 
-left join bets.matchResult on pots.matchid = matchResult.matchid
-where userRowId = 1055 group by pots.matchid, ChoiceIndex, outcome, isComplete, match.matchid;
-
-BEGIN;
-
-insert into bets.MatchResult(MatchId, Outcome, LargestBetter, TotalGemsBet, TotalBetters, AveragePerBetter, TotalGemsBetByCatagory) values  (974, 0, 1055, 0,0,0,ARRAY[0,0]);
-
-insert into private.UserGemBalanceChange(UserRowId, Gems, MatchWinningRowId, MiscCause)  
-select UserRowId, sum(GemsBet), 1, 'Refund' from bets.pots where pots.matchId = 974 group by UserRowId;
-
-ROLLBACK;
 
 
 

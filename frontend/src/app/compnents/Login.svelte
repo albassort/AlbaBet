@@ -8,25 +8,29 @@
   import InputBase from './constituent/InputBase.svelte';
   export let popup;
   async function doLogin() {
+    console.log(loginRequest);
     login(loginRequest);
   }
 </script>
 
 <div id="container">
-  <h3>Hey! Welcome Back! Login:</h3>
+  <h3>
+    <div id="wave" style="display:inline-block">👋</div>
+    Hey! Welcome Back!
+  </h3>
   <div id="inner">
     <form on:submit={(e) => e.preventDefault()}>
-      <InputBase required bind:text={loginRequest.username} placeholder="Username" />
+      <InputBase required bind:value={loginRequest.username} placeholder="Username" />
       <InputBase
         required
         autocomplete="email"
         type="email"
-        bind:text={loginRequest.email}
+        bind:value={loginRequest.email}
         placeholder="Email"
       />
       <InputBase
         required
-        bind:text={loginRequest.password}
+        bind:value={loginRequest.password}
         type="password"
         placeholder="Password"
       />
@@ -41,7 +45,7 @@
 
 <style>
   #container {
-    width: 100vw;
+    width: 20vw;
     height: 100%;
     gap: 3px;
     display: flex;
@@ -49,16 +53,15 @@
     padding: 1vw;
     color: var(--TextColor);
     background: var(--BackTone0);
+    justify-content: ccenter;
+    align-items: center;
   }
   #inner {
-    margin-left: 20vw;
-    margin-right: 20vw;
     display: flex;
     justify-content: left;
     flex-direction: column;
   }
   #spacer {
-    margin-bottom: 30px;
   }
   #button-wrapper {
     align-items: right;

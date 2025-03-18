@@ -11,7 +11,12 @@
   }
   export let popup;
   let showDepositModal;
-  onMount((x) => console.log($user));
+  let ordered = [];
+  onMount((x) => {
+    let bets = structuredClone($user.userInfo.depositEvents);
+    console.log(bets);
+    ordered = bets.toSorted((a, b) => b.timeStarted - a.timeStarted);
+  });
 </script>
 
 <div id="head">
@@ -27,15 +32,15 @@
         <th>Gems</th>
         <th>Time Placed</th>
         <th>Coin</th>
-        <th>Deposit Amount</th>
         <th>Is Complete</th>
         <th>Time Complete</th>
+        <th>Deposit Amount</th>
         <th>Receiving Address</th>
       </tr>
     </thead>
     <tbody>
       {#if $user.userInfo.depositEvents != undefined}
-        {#each $user.userInfo.depositEvents as row}
+        {#each ordered as row}
           <tr class="expired{row.expired}">
             <td class="gems-deposit">
               {row.resultGems}
@@ -47,12 +52,12 @@
               {row.coinType}
             </td>
             <td>
-              {row.depositAmount}
-            </td>
-            <td>
               {row.finished}
             </td>
-            <td>{row.timeCompleted ? row.timeCompleted : ''}</td>
+            <td>{formatTime(row.timeEnded || '')}</td>
+            <td>
+              <Copyable maxLength={16} text={row.depositAmount} />
+            </td>
             <td>
               <Copyable maxLength={16} text={row.receivingAddress} />
             </td>

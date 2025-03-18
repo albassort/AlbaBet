@@ -32,9 +32,8 @@ let betCacheStore = localStorage.getItem('betCache');
 
 let userData = tryParse(userCache)
 let betCacheOnDisk = tryParse((betCacheStore))
-userData["set"] = true
 
-if (!userData.userInfo) {
+if (!userData || !userData.userInfo) {
   userData = null;
   logOut()
   userData = null
@@ -42,6 +41,7 @@ if (!userData.userInfo) {
 console.log(userData)
 if (userData) {
   console.log("OH GOD")
+  userData["set"] = true
   console.log(userData)
   user.set({ set: true, userInfo: userData.userInfo })
   cacheData.set(userData)

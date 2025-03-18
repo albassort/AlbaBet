@@ -131,6 +131,7 @@ type
     gemChangeOverTime : seq[Option[GemChangeEvent]]
     influnecerData : seq[InfluencerData]
     promoCodeData : seq[Option[PromoCodes]]
+    roles : seq[string]
   GemChangeEvent = object
     time : Unix
     isDeposit : bool
@@ -209,14 +210,18 @@ type
   BetUpdate = object
     matchId : string
     bet : Bet
+  PendingIds = object
+    pending : seq[IdVerificationPictures]
+    users : Table[string, User]
+    loginEvents : Table[string, seq[UserLoginEvent]]
   BetState = object
     largestBets : seq[Bet]
     latestBets : seq[Bet]
     pinnedBets : seq[Bet]
     uniqueBetters : seq[int]
     gems : seq[float]
-    TimeToOpen : Unix
-    TimeToClose : Unix
+    timeToOpen : Unix
+    timeToClose : Unix
     betDecided : bool
     winner : int = -1
     commissionPercentage : float
@@ -398,6 +403,8 @@ template ApiJsonRequest[T](a : Request, b : ApiData, body : var T, verifiedUser 
     return
   verifiedUser = user.get()
 
+
+
 template logException[T](a : Request, b : ApiData, params : T,  bodyName = "", bodyExec : untyped) =
   try:
     bodyExec
@@ -560,6 +567,43 @@ proc checkBarrer(a : Request, b : ApiData, close = true) : Option[User] =
 
   return user
 
+proc isUnauthorized(a : Request, b : ApiData, thePath : string, rolesAllowed : HashSet[string], userRowId : var int) : bool =  
+  let user = checkBarrer(a,b)
+  let path = thePath
+  if user.isNone():
+    sendMessageToDiscord(
+      &"""
+      Attempt to get unauthorized path {path} from {toJson a.address} 
+      ```json
+      {a.address} - {toJson a.headers}
+      ```
+      """, 
+    uint64 SecurityUpdates)
+    a.respond(405, "")
+    return true 
+  let verifiedUser = user.get()
+  userRowId = verifiedUser.userRowId
+  if verifiedUser.isAdminProtected:
+    return false
+
+  let hashSetRoles = toHashSet verifiedUser.specialRoles
+  let overlap = rolesAllowed*hashSetRoles
+  if overlap.len == 0:
+    a.respond(405, "Not Allowed")
+    sendMessageToDiscord(
+      &"""
+      Attempt to get unauthorized path {path} from {toJson a.address} 
+      ```json
+      user:
+      {toJson verifiedUser}
+      headers:
+      {toJson a.headers}
+      ```
+      """, 
+    uint64 SecurityUpdates) 
+    return true
+
+  return false 
 
 proc validateParams(a : JsonNode, b : varargs[string])  : bool =
   for x in b:
@@ -935,6 +979,7 @@ proc getUserDataImpl(verifiedUser : User, b : ApiData) : UserDataResponse =
   response[].idVerified = verifiedUser.idVerified
   response[].gems = gems
   response[].influnecerData = influnecerData
+  response[].roles = verifiedUser.specialRoles
   return response[]
 
 proc getUserData(a : Request, b : ApiData) =
@@ -946,6 +991,47 @@ proc getUserData(a : Request, b : ApiData) =
   let response =  getUserDataImpl(verifiedUser, b)
 
   respondJson(a,b, true, response)
+
+proc getPendingIds(a : Request, b : ApiData) =
+  var userId : int
+  let rejected = isUnauthorized(a, b,  "getPendingIds", toHashSet(@["moderator"]), userId)
+  if rejected:
+    return 
+    
+  let pending = fastRowsTyped[IdVerificationPictures](b.db, sql"select * from private.IdVerificationPictures where isPending = true").toSeq().map(x=> x.get())
+  let userIds = pending.map(x => x.userRowId)
+  let users = fastRowsTyped[User](b.db, sql"select * from private.users where rowId = any (?) ", dollarPostgres(userIds))
+                                                              .toSeq().map(x=>x.get()).keyVal(x=> $x.userRowId, y=> y)
+  let loginEvents = fastRowsTyped[UserLoginEvent](b.db, sql"select * from private.UserLoginEvent where  userRowId = any (?)", dollarPostgres(userIds))
+                                                              .toSeq().map(x=>x.get()).groupBy(x=> $x.userRowId, y=> y)
+  let result = new PendingIds
+
+  result[].pending = pending
+  result[].users = users
+  result[].loginEvents = loginEvents
+  a.respond(200, toJson result, respondPreflight(a))
+
+proc judgeIdVerification(a : Request, b : ApiData) = 
+  var userId : int
+  let rejected = isUnauthorized(a, b,  "judgeIdVerification", toHashSet(@["moderator"]), userId)
+  if rejected:
+    return  
+
+  let body = 
+    try: 
+      parseJson a.body
+    except CatchableError as e:
+      a.respond(400, "Missing/Incorrect paramaters!")
+      return
+
+  let accepted = body["accepted"].getBool() 
+  let rowId = body["rowId"].getInt() 
+  
+  b.db.exec(sql"insert into private.IdVerificationJudgements(VerifyId, IsValid, Judge) VALUES(?, ?, ?)", rowId, accepted, userId)
+  b.db.exec(sql"update private.IdVerificationPictures set  IsPending = false where rowId = ?", rowId)
+  if accepted:
+    b.db.exec(sql"update private.users set Idverified = true where rowId = (select users.rowid from private.IdVerificationPictures as t join private.users on users.rowId = t.userRowid where t.rowId = ?)", rowId)
+
 
 proc makeBet(a : Request, b : ApiData) =
   var verifiedUser : User
@@ -1070,28 +1156,8 @@ proc getMatches(a : Request, b : ApiData)  =
   respondJson(a, b, true, data, maxAge)
   echo getMonoTime()-t1
 
-proc matchUpdates(a : Request, b : ApiData)  =
-  if rejectEventSource(a):
-    a.respond(406, "", respondPreflight(a))
-
-  let uri = convertUriQueryToTable a.path
-  let matchId =
-    try:
-      toUUID(getOrDefault(uri, "MATCHID", ""))
-    except:
-      a.respond(403, "", respondPreflight(a))
-      return
-  echo matchId
-  var bet =
-    try:
-      getRowTyped[Match](b.db, sql"select * from bets.Match where  MatchId = ?", matchId )
-    except:
-      a.respond(404, "", respondPreFlight(a))
-      return
-  if bet.isNone():
-    a.respond(404, "", respondPreFlight(a))
-  let betValid = bet.get()
-
+proc getBetData(betValid : Match, b : ApiData) : BetState = 
+  let matchId = betValid.matchId
   let largestBets = fastRowsTyped[(float, bool, string, int, Time)](b.db, sql"""
       WITH choices AS (
           SELECT choiceIndex AS c
@@ -1173,15 +1239,94 @@ proc matchUpdates(a : Request, b : ApiData)  =
     totalBetters[choiceIndex-1] = count
   let pinnedOutput = pinnedBetters.map(x=> atob(x))
 
-
   let push = new BetState
-  push[].largestBets = largestBettersOutput
-  push[].latestBets = latestBettersOutput
-  push[].pinnedBets = pinnedOutput
-  push[].gems = totalGems
-  push[].uniqueBetters = totalBetters
-  push[].commissionPercentage = betValid.commissionPercentage
-  let result = BetPush(pushType : LocalState, localBet : push[])
+
+  let winnerRaw = b.db.getRow(sql"select coalesce(outcome, -1) from bets.match join bets.matchresult on matchResult.matchid = match.rowid  where match.matchid = ?", matchId)[0]
+  let winner =
+    if winnerRaw == "":
+      -1
+    else:
+      parseInt winnerRaw
+
+  result.betDecided = winner != -1
+  result.winner = winner
+  result.largestBets = largestBettersOutput
+  result.latestBets = latestBettersOutput
+  result.pinnedBets = pinnedOutput
+  result.gems = totalGems
+  result.uniqueBetters = totalBetters
+  result.commissionPercentage = betValid.commissionPercentage
+
+proc getDoneMatches(a : Request, b : ApiData)  =
+  var userId : int
+  let rejected = isUnauthorized(a, b,  "getDoneMatches", toHashSet(@["moderator"]), userId)
+  if rejected:
+    return  
+
+  let result = fastRowsTyped[(int, seq[string], string)](b.db, sql"select match.rowid, options, link from (select hltvmatches.Matchid, hltvmatches.HltvMatchLink as link, CompletionNotified from scraping.hltvmatches union select LoleMatches.MatchId, LoleMatches.GTMatchLink as link, CompletionNotified from scraping.lolematches) as t join bets.match on match.rowid = t.matchId where t.CompletionNotified = true and isComplete = false").toSeq()
+
+  respondJson(a,b, true, result)
+
+proc endMatch(a : Request, b : ApiData)  =
+  var userId : int
+  let rejected = isUnauthorized(a, b,  "endMatch", toHashSet(@["moderator"]), userId)
+
+  if rejected:
+    return  
+
+  let body = 
+    try: 
+      parseJson a.body
+    except CatchableError as e:
+      a.respond(400, "Missing/Incorrect paramaters!")
+      return
+
+  #We are assuming here that the choicees that come in are 1 indexed, as the DB IS 
+
+  let choiceIndex = body["choiceIndex"].getInt() 
+  let rowId = body["rowId"].getInt()  
+  
+  let result = endMatch(b.db, rowId, choiceIndex, userId)
+  let match = getRowTyped[Match](b.db, sql"select * from bets.match where rowid = ?", rowId).get()
+
+  let push = getBetData(match, b)
+  let toPush = BetPush(pushType : LocalState, localBet : push)
+  var packet = KeepAlivePacket(packetType: Query)
+  packet.message = toJson toPush
+  packet.path = "events"
+  packet.matchesKeys = some %*{
+    "MATCHID" : match.matchId
+  }
+  keepAliveChannel.send(packet)
+  a.respond(200, toJson result, respondPreflight(a))
+
+
+proc matchUpdates(a : Request, b : ApiData)  =
+  if rejectEventSource(a):
+    a.respond(406, "", respondPreflight(a))
+
+  let uri = convertUriQueryToTable a.path
+  let matchId =
+    try:
+      toUUID(getOrDefault(uri, "MATCHID", ""))
+    except:
+      a.respond(403, "", respondPreflight(a))
+      return
+  echo matchId
+  var bet =
+    try:
+      getRowTyped[Match](b.db, sql"select * from bets.Match where  MatchId = ?", matchId )
+    except:
+      a.respond(404, "", respondPreFlight(a))
+      return
+
+  if bet.isNone():
+    a.respond(404, "", respondPreFlight(a))
+
+  let betValid = bet.get()
+
+  let push = getBetData(bet.get(), b)
+  let result = BetPush(pushType : LocalState, localBet : push)
 
   var eventSourceHeaders = respondPreflight(a)
   eventSourceHeaders["Content-Type"] = "text/event-stream"
@@ -1373,7 +1518,7 @@ proc submitIdVeriification(a : Request, b : ApiData) =
 
   let duplicareCheck = b.db.getRow(sql"select rowid from private.IdVerificationPictures where IsPending = true and userRowId = ?", user.userRowId)
   if duplicareCheck[0] != "": 
-    a.respond(418, "", respondPreflight(a))
+    a.respond(400, "Id Verification Pending", respondPreflight(a))
     return
   
   b.db.exec(sql"""
@@ -1506,7 +1651,7 @@ proc manageKeepAliveConnections() {.gcsafe, thread.} =
     echo numOfConnections
 
 proc getImage(a : Request, b : ApiData) =
-  
+  #TODO: REDIRECT TO A SPECIFIC URL WHEN AN IMAGE IS NOT IN THE DATABASE
   let uri = convertUriQueryToTable a.path
   let col = getOrDefault(uri, "TYPE", "")
   let val = getOrDefault(uri, "VAL", "")
@@ -1539,8 +1684,8 @@ proc getImage(a : Request, b : ApiData) =
   headers["content-type"] = image[3]
   a.respond(200, imageDecoded, headers) 
 
+
 proc meow() =
-  return
   while true:
     let weight = rand(1 .. 100)
     let bet =
@@ -1605,10 +1750,56 @@ proc scheduledTasks() {.thread, gcsafe.} =
 
   #Deposit Rqeuests
   tasks.every(cron(x/1, x, x, x, x)) do ():
-    let usersToUpdate = judgeAllDeposits(b.cryptoClients.btc, b.db)
+    var preBets : seq[PreBetOutput]
 
+    let usersToUpdate = judgeAllDeposits(b.cryptoClients.btc, b.db, preBets)
+    var users = initTable[int, User]()
   #Do database dump
   #Is triggered after the deposits are judged, after single withdrawals are calculated, etc
+
+    for bet in preBets:
+      var user : User 
+      if bet.userRowId in users:
+        user = users[bet.userRowid] 
+      else:
+        user = getRowTyped[User](b.db, sql"select * from private.Users where rowid = ?", bet.userRowId).get()
+        users[bet.userRowId] = user
+
+      
+      let match = getRowTyped[Match](b.db, sqL"select * from bets.match where matchId = ?", bet.matchId).get()
+      #TODO: make this better and fit for when someone as multiple prebets
+      let isFirstbetter = b.db.getRow(sql"select count(pots.*) = 1 from bets.pots join bets.match on match.rowId = pots.matchId where  match.matchId = ? and pots.userRowId = ?", bet.matcHid, bet.userRowId)[0]
+
+      let com = 1-(match.commissionPercentage/100)
+      let obj = Bet(
+        gemsBet : float64(bet.gemsBet) * com,
+        choiceIndex : bet.choiceIndex,
+        pinnedBet : false,
+        name : displayOrAnon(user.displayName, bet.anonymous),
+        timeBet : uint nowUtc(),
+        newBetter : isFirstbetter == "t",
+        isInfluencer : user.isInfluencer,
+        influencerLinks : user.influencerLinks
+      )
+      let push = BetPush(pushType : IndividualBet, bet : obj)
+      var packet = KeepAlivePacket(packetType: Query)
+      packet.message = toJson push
+      packet.path = "events"
+      packet.matchesKeys = some %*{
+        "MATCHID" : bet.matchId
+      }
+      keepAliveChannel.send(packet)
+
+    for userRowId in users.keys:
+      var userPacket = KeepAlivePacket(packetType: Query)
+      var user = users[userRowId]
+      let newUserInfo = getUserDataImpl(user, b)
+      userPacket.message = toJson newUserInfo
+      userPacket.path = "userevents"
+      userPacket.userRowId = userRowId
+      keepAliveChannel.send(userPacket)
+
+
   tasks.every(cron({11,31,51}, x, x, x, x)) do ():
     let dbDump = getDatabaseDump("password")
     backupDb.exec(sql"insert into DatabaseBackup(Backup) values (?)", dbDump.encode());
@@ -1687,7 +1878,7 @@ proc scheduledTasks() {.thread, gcsafe.} =
       if winner.isNone():
         continue
       let message = &"""@everyone
-      CS2 Match ended in {winner.get()}'s victory. 
+      LOL Match ended in {winner.get()}'s victory. 
       Please review the victory here and confirm:
       {url}
       """
@@ -1732,6 +1923,11 @@ paths["getpinned"] = getPinnedPage
 paths["searchmatches"] = searchForBets
 paths["matchbyid"] = getMatchById
 paths["usersmatchupdates"] = usersMatchUpdates
+paths["idpending"] = getPendingIds
+paths["judgeid"] =judgeIdVerification 
+paths["getdonematches"] = getdonematches 
+paths["endmatch"] = endmatch 
+ 
 # let signingKey = newSubkey({ForSigning})
 # let transportKey = newSubkey({ForTransport, ForStorageEncryption})
 # let certUnencrypted = newCert(@[signingKey, transportKey])

@@ -561,7 +561,7 @@
     width: 100%;
     min-height: 100%;
     align-items: center;
-    justify-content: center;
+    justify-content: start;
   }
   #upper {
     width: 70%;
