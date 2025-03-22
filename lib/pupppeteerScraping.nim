@@ -81,7 +81,7 @@ proc scrapeHltv*(db : DbConn, socket : Socket) {.gcsafe.} =
       
       let matchId = createNewMatch(db, title, "View match at " & match.url,
                                   @[leftName, rightName], @[formatName(leftName), 
-                                  formatName(rightName)], float 5.0, 
+                                  formatName(rightName)], float 0.0, 
                                   int match.timeStart.toUnix(), meta)     
                                   
       db.exec(sql"insert into scraping.hltvMatches(MatchId, HltvMatchId, HltvMatchLink) VALUES(?, ?, ?)", matchId.get(), match.matchId, match.url)

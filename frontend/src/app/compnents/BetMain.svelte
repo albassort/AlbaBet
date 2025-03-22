@@ -437,68 +437,47 @@
             <CheckBox bind:checked={anon} checkBoxLabel="Bet Anonymously" />
           </div>
         </div>
-        {#if betValue > 10 && betMode != 'none' && agreed}
+        {#if betValue > 10 && betMode != 'none' && agreed && $user.userInfo.gems >= Number(betValue)}alue
+          > 10 && betMode != 'none' && agreed}
           <div class="mid-break" style="margin : 5px;" />
           <button
             on:click={async () => {
-              if (Number(betValue) > $user.userInfo.gems) {
-                if (betMode == 'left') {
-                  preBet.choiceName = $betCache[id].options[0];
-                  preBet.choiceIndex = 1;
-                } else {
-                  preBet.choiceIndex = 2;
-                  preBet.choiceName = $betCache[id].options[1];
-                }
-
-                preBet.matchId = $betCache[id].rowId;
-                preBet.totalPreBet = Number(betValue);
-                preBet.totalDeposit = Math.ceil(preBet.totalPreBet - $user.userInfo.gems);
-                preBet.anonymous = anon;
-
-                preBet = structuredClone(preBet);
-                console.log(preBet);
-                depositModal = true;
+              if (betMode == 'left') {
+                betData.meta.choice = 0;
               } else {
-                if (betMode == 'left') {
-                  betData.meta.choice = 0;
-                } else {
-                  betData.meta.choice = 1;
-                }
-                betData.meta.currentBet += getAfterCommission(Number(structuredClone(betValue)));
-                showBetWindow = false;
-                await sleep(300);
-                showCheck = true;
-                await sleep(1500);
-                showModal = false;
-                showCheck = false;
-                showBetWindow = true;
-                console.log('BLABLAHBALH');
-                console.log({
+                betData.meta.choice = 1;
+              }
+              betData.meta.currentBet += getAfterCommission(Number(structuredClone(betValue)));
+              showBetWindow = false;
+              await sleep(300);
+              showCheck = true;
+              await sleep(1500);
+              showModal = false;
+              showCheck = false;
+              showBetWindow = true;
+              console.log('BLABLAHBALH');
+              console.log({
+                amount: Number(betValue),
+                choiceIndex: betData.meta.choice + 1,
+                matchId: id,
+                anonymous: anon,
+              });
+              callAPIPost(
+                'bet',
+                {
                   amount: Number(betValue),
                   choiceIndex: betData.meta.choice + 1,
                   matchId: id,
                   anonymous: anon,
-                });
-                callAPIPost(
-                  'bet',
-                  {
-                    amount: Number(betValue),
-                    choiceIndex: betData.meta.choice + 1,
-                    matchId: id,
-                    anonymous: anon,
-                  },
-                  $popupStore,
-                );
-                console.log('BET DONE');
-                betValue = 0;
-              }
+                },
+                $popupStore,
+              );
+              console.log('BET DONE');
+              betValue = 0;
             }}
             in:fly
             id="submit">Submit</button
           >
-          <ModalTest bind:showModal={depositModal}>
-            <Deposit bind:preBetObj={preBet} />
-          </ModalTest>
         {/if}
       </div>
     {/if}

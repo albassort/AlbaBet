@@ -4,11 +4,6 @@
   import { betCache, page, user } from '../lib/store';
   import InflunecerData from './constituent/InflunecerData.svelte';
   import A from './constituent/A.svelte';
-  import ManageGems from './ManageGems.svelte';
-  import WithdrawalTable from './WithdrawalTable.svelte';
-  import WithdrawalModal from './WithdrawalModal.svelte';
-  import DepositTable from './DepositTable.svelte';
-  import TableContainer from './constituent/TableContainer.svelte';
   import { callAPIGet, callAPIPost, changePage } from '@app/lib/consts';
   import Messages from './constituent/Messages.svelte';
   let donutOption = {
@@ -264,28 +259,8 @@
           shown = show.BETS;
         }}>Bet History</button
       >
-      <button
-        on:click={() => {
-          setParams('DEPOSIT');
-          shown = show.DEPOSIT;
-        }}>Deposit</button
-      >
 
-      <button
-        on:click={() => {
-          setParams('WITHDRAWAL');
-          shown = show.WITHDRAWAL;
-        }}>Withdrawal</button
-      >
 
-      {#if !$user.userInfo.idVerified}
-        <button
-          on:click={() => {
-            setParams('IDVerification');
-            shown = show.IDVerification;
-          }}>Verify Id</button
-        >
-      {/if}
 
       <button
         on:click={() => {
@@ -357,10 +332,6 @@
 
           <div use:doStackedChart id="linePoint" />
         </div>
-      {:else if shown == show.DEPOSIT}
-        <DepositTable />
-      {:else if shown == show.WITHDRAWAL}
-        <WithdrawalTable />
       {:else if shown == show.BETS}
         <table style="width : 100%">
           <thead>

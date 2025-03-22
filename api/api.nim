@@ -59,7 +59,7 @@ type
     displayName : string
     password : string
     email : string
-    personalInfo : Option[PersonalInfo]
+    promoCode : Option[string]
   NewWithdrawalTarget = object
     name : string
     case withdrawalMethod: WithdrawalMethod
@@ -753,6 +753,11 @@ proc register(a : Request, b : ApiData) =
     a.respond(503, $err, respondPreflight(a))
     return
 
+  discard commitBalanceChange(b.db, signUpResult.get().userRowId, 50000)
+
+  if body.promoCode.isSome():
+    b.db.exec(sql"Update private.Users set PromoCode = ? where rowid = ?", body.promoCode.get(), signUpResult.get().userRowId)
+  
   login(a,b)
 
 
@@ -868,7 +873,7 @@ proc getUserDataImpl(verifiedUser : User, b : ApiData) : UserDataResponse =
           from bets.pots 
         left join bets.match on pots.matchid = match.rowid 
         left join bets.matchresult on pots.matchid = matchresult.matchid
-        where userrowid = 1055 group by pots.matchid, choiceindex, outcome, iscomplete, match.matchid, match.title;
+        where userrowid = ? group by pots.matchid, choiceindex, outcome, iscomplete, match.matchid, match.title;
      """, verifiedUser.userRowId
   ).keyval(x=> x[0], x=> (parseFloat(x[1]), x[2], x[3], parseInt(x[4])))
 
@@ -888,7 +893,7 @@ proc getUserDataImpl(verifiedUser : User, b : ApiData) : UserDataResponse =
             where pots.PromoCode in (select c from choices)
           """, verifiedUser.userRowId).toSeq().map(x=>x.get())
 
-  let promoCodes = fastRowsTyped[PromoCodes](b.db, sql"select PromoCodes.timeCreated, PromoCode, CommissionPercent, PromoCodes.IsActive, count(*) from private.Users join Meta.PromoCodes on Code = PromoCode  where PromoCode in (select Code from meta.PromoCodes where userRowId = 1055) group by PromoCode, TimeCreated, CommissionPercent, PromoCodes.isActive;", $verifiedUser.userrowid).toSeq()
+  let promoCodes = fastRowsTyped[PromoCodes](b.db, sql"select PromoCodes.timeCreated, PromoCode, CommissionPercent, PromoCodes.IsActive, count(*) from private.Users join Meta.PromoCodes on Code = PromoCode  where PromoCode in (select Code from meta.PromoCodes where userRowId = ?) group by PromoCode, TimeCreated, CommissionPercent, PromoCodes.isActive;", $verifiedUser.userrowid).toSeq()
 
   let pendingMessages = fastRowsTyped[UserInboxNotification](b.db, sql"select time, header, rowid from private.userinboxmessages where readnotification = false and recipient = ?", verifiedUser.userRowId).toSeq().map(x=>x.get())
 
@@ -1866,71 +1871,12 @@ proc scheduledTasks() {.thread, gcsafe.} =
     discard 
   let tasks = newScheduler()
 
-  #Deposit Rqeuests
-  tasks.every(cron(x/1, x, x, x, x)) do ():
-    var preBets : seq[PreBetOutput]
-
-    let usersToUpdate = judgeAllDeposits(b.cryptoClients.btc, b.db, preBets)
-    var users = initTable[int, User]()
-  #Do database dump
-  #Is triggered after the deposits are judged, after single withdrawals are calculated, etc
-
-    for bet in preBets:
-      var user : User 
-      if bet.userRowId in users:
-        user = users[bet.userRowid] 
-      else:
-        user = getRowTyped[User](b.db, sql"select * from private.Users where rowid = ?", bet.userRowId).get()
-        users[bet.userRowId] = user
-
-      
-      let match = getRowTyped[Match](b.db, sqL"select * from bets.match where matchId = ?", bet.matchId).get()
-      #TODO: make this better and fit for when someone as multiple prebets
-      let isFirstbetter = b.db.getRow(sql"select count(pots.*) = 1 from bets.pots join bets.match on match.rowId = pots.matchId where  match.matchId = ? and pots.userRowId = ?", bet.matcHid, bet.userRowId)[0]
-
-      let com = 1-(match.commissionPercentage/100)
-      let obj = Bet(
-        gemsBet : float64(bet.gemsBet) * com,
-        choiceIndex : bet.choiceIndex,
-        pinnedBet : false,
-        name : displayOrAnon(user.displayName, bet.anonymous),
-        timeBet : uint nowUtc(),
-        newBetter : isFirstbetter == "t",
-        isInfluencer : user.isInfluencer,
-        influencerLinks : user.influencerLinks
-      )
-      let push = BetPush(pushType : IndividualBet, bet : obj)
-      var packet = KeepAlivePacket(packetType: Query)
-      packet.message = toJson push
-      packet.path = "events"
-      packet.matchesKeys = some %*{
-        "MATCHID" : bet.matchId
-      }
-      keepAliveChannel.send(packet)
-
-    for userRowId in users.keys:
-      var userPacket = KeepAlivePacket(packetType: Query)
-      var user = users[userRowId]
-      let newUserInfo = getUserDataImpl(user, b)
-      userPacket.message = toJson newUserInfo
-      userPacket.path = "userevents"
-      userPacket.userRowId = userRowId
-      keepAliveChannel.send(userPacket)
-
-
   tasks.every(cron({11,31,51}, x, x, x, x)) do ():
     let dbDump = getDatabaseDump("password")
     backupDb.exec(sql"insert into DatabaseBackup(Backup) values (?)", dbDump.encode());
     backupDb.exec(sql"VACUUM;")
 
   #Single Withdrawal Request
-  tasks.every(cron(x/5, x, x, x, x)) do ():
-    let usersToUpdate = validateAllSingleWithdrawal(b.cryptoClients, b.db)
-
-  #group Withdrawal Request
-  tasks.every(cron(x/20, x, x, x, x)) do ():
-    let users = validateGroupWithdrawalBTC(b.cryptoClients.btc, b.db)
-  #Webscraping
   tasks.every(cron({31}, x/2, x, x, x)) do ():
     #TODO: Hook this up to the database. Its output should be recorded in the job update
     try:
@@ -1973,22 +1919,25 @@ proc scheduledTasks() {.thread, gcsafe.} =
           discard endMatch(b.db, parseInt matchId, 0, 0)
           
         if winners.isNone(): continue
-        let message = &""" 
-        @everyone
-        CS2 Match ended in {winners.get()}'s victory. 
-        Please review the victory here and confirm:
-        {url}
-        """
-        sendMessageToDiscord(message, uint64 MatchEnd)
+        let winner = winners.get()
+        let match = getRowTyped[Match](b.db, sql"select * from bets.Match where rowid = ?", matchId).get()
+        let matchWinner = 
+          if match.options[0] == winner:
+            1
+          elif match.options[1] == winner:
+            2
+          else:
+            0
+        discard endMatch(b.db, parseInt matchId, matchWinner)
         b.db.exec(sql"update scraping.hltvmatches set CompletionNotified = true where rowId = ? ", hltvId ) 
       except:
         socket.close()
         socket = newSocket(AF_UNIX,SOCK_SEQPACKET, IPPROTO_IP)
         connectUnix(socket, "../puppeteer/puppeteer.sock")
 
-    let loleRows = b.db.getAllRows(sql"select LOLEMatches.rowid, GTMatchLink from scraping.LOLEMatches join bets.match on bets.match.rowid = lolematches.matchid where UTC() > match.TimeToClose and isComplete = false and CompletionNotified = false;").map(x=> (x[0], x[1]))
+    let loleRows = b.db.getAllRows(sql"select LOLEMatches.rowid, GTMatchLink, match.rowid from scraping.LOLEMatches join bets.match on bets.match.rowid = lolematches.matchid where UTC() > match.TimeToClose and isComplete = false and CompletionNotified = false;").map(x=> (x[0], x[1], parseInt x[2]))
 
-    for (id, url) in loleRows:
+    for (id, url, matchId) in loleRows:
 
       let goto = PuppeteerRequest(call: GoToPage, url : url, waitForNetwork : true) 
       discard requestPuppeteer(socket, goto)
@@ -2002,12 +1951,19 @@ proc scheduledTasks() {.thread, gcsafe.} =
       echo winner
       if winner.isNone():
         continue
-      let message = &"""@everyone
-      LOL Match ended in {winner.get()}'s victory. 
-      Please review the victory here and confirm:
-      {url}
-      """
-      sendMessageToDiscord(message, uint64 MatchEnd)
+
+      let match = getRowTyped[Match](b.db, sql"select * from bets.Match where rowid = ?", matchId).get()
+
+      let matchWinner = 
+        if match.options[0] == winner.get():
+          1
+        elif match.options[1] == winner.get():
+          2
+        else:
+          0
+
+      discard endMatch(b.db, matchId, matchWinner)
+
       b.db.exec(sql"update scraping.LOLEMatches set CompletionNotified = true where rowId = ? ", id ) 
 
   {.gcsafe}:
@@ -2031,9 +1987,6 @@ var paths : Table[string, proc(a: Request, b: ApiData){.gcsafe.}]
 paths["/"] = doThing
 paths["login"] = login
 paths["register"] = register
-paths["createwithdrawaltarget"] = createWithdrawalTarget
-paths["deposit"] = createDepositEvent
-paths["withdrawal"] = createWithdrawalEvent
 paths["userinfo"] = getUserData
 paths["bet"] = makeBet
 paths["getadmincode"] = generateAdminLoginCode
@@ -2067,16 +2020,6 @@ paths["submitmessage"] = submitMessage
 var eventSourcePaths : HashSet[string]
 eventSourcePaths.incl("userevents")
 
-proc doStartupTasks() =
-  let b = init()
-  let btcClient = b.cryptoClients.btc
-  try:
-    discard ping(btcClient)
-  except:
-    quit("Turn on the fuckin api you silly")
-  if not getWalletInfo(btcClient).hasResult:
-    #TODO: ADD MORE COMPLEX THING
-    echo btcClient.loadWallet("user")
 
 
 when defined(regTest):
@@ -2085,7 +2028,6 @@ when defined(regTest):
   var generationThread : Thread[BTCClient]
   createThread(generationThread,  generateThread, btcClient)
 
-doStartupTasks()
 let handler = initHandler[ApiData](init, paths, 12, onUncaughtException)
 let socket = newSocket()
 socket.setSockOpt(OptReusePort, true)

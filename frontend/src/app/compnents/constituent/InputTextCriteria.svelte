@@ -57,7 +57,7 @@
     flex-direction: column;
     border: 1px solid black;
     justify-content: center;
-    background: var(--BackTone1);
+    background: var(--BackTone0);
     color: white;
     z-index: 999;
     padding-right: 10px;

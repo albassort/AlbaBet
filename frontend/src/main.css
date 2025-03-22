@@ -98,7 +98,10 @@ a:visited{
   color : var(--TextColor)
 }
 textarea{
-
   background-color : var(--HighlightTone0);
   border: 1px solid   var(--HighlightTone1);
+}
+
+ body, *, html, p4{
+  font-family: "JetBrains Mono", monospace;
 }

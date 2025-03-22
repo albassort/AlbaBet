@@ -34,7 +34,6 @@
   import ManageGems from './compnents/ManageGems.svelte';
   import SignUp from './compnents/SignUp.svelte';
   import TOS from './compnents/TOS.svelte';
-  import Deposit from './compnents/Deposit.svelte';
   import Partners from './compnents/Partners.svelte';
   import Login from './compnents/Login.svelte';
   import { Li } from 'flowbite-svelte';
@@ -44,7 +43,6 @@
   import LoginOrSignup from './compnents/LoginOrSignup.svelte';
   import MatchSearch from './compnents/MatchSearch.svelte';
   import Faq from './compnents/FAQ.svelte';
-  import WithdrawalModal from './compnents/WithdrawalModal.svelte';
   import NeedHelp from './compnents/NeedHelp.svelte';
 
   let mainHeight = 84;
@@ -106,15 +104,13 @@
   let routes = {
     '/login/': Login,
     '/TOS': TOS,
-    '/ManageGems/': ManageGems,
     '/match': BetMain,
     '/Partnerships': Partners,
     '/UserInfo': UserProfile,
     '/SignUp': SignUp,
     '/LoginOrSignup': LoginOrSignup,
     '/MatchSearch': MatchSearch,
-    '/Testing': CurrentPositions,
-    '/FAQ': Faq,
+    '/Dashboard': CurrentPositions,
     '/Help': NeedHelp,
   };
   window.addEventListener('popstate', (e) => {
@@ -128,7 +124,6 @@
   }
 
   loginSignupStore.set(showLOS);
-  let showDeposit = false;
   let showWithdarawl = false;
   let showNotifications = false;
 </script>
@@ -141,12 +136,6 @@
 </ModalTest>
 <ModalTest bind:showModal={showLoginOrSignup}>
   <LoginOrSignup />
-</ModalTest>
-<ModalTest bind:showModal={showDeposit}>
-  <Deposit />
-</ModalTest>
-<ModalTest showModal={showWithdarawl}>
-  <WithdrawalModal bind:showModal={showWithdarawl} />
 </ModalTest>
 <main id="main">
   <div>
@@ -164,9 +153,10 @@
     </div>
     <div id="top-padder"></div>
     <nav>
-      <div id="logo"></div>
+      <div id="logo"><h1>THB</h1></div>
       <div id="header">
-        <a>Bet</a>
+        <A href="/Dashboard">Dashboard</A>
+        <A href="/MatchSearch">Match Search</A>
       </div>
       <div id="user-info">
         <div>
@@ -187,7 +177,9 @@
             }}
           >
             <icon> notifications </icon>
+            {#if $user.userInfo}
             <p6 id="notification">{$user.userInfo.unreadMessages.length}</p6>
+{/if}
           </button>
           {#if showNotifications}
             <div in:fly out:fly id="notification-dropdown">
@@ -240,31 +232,7 @@
                     </p6>
                   </button>
                 </li>
-                <li>
-                  <button
-                    on:click={() => {
-                      showDeposit = true;
-                    }}
-                  >
-                    <div id="icon">
-                      <icon style="color: var(--GreenTone1)">diamond</icon>
-                    </div>
-                    <p6>Buy Gems</p6>
-                  </button>
-                </li>
 
-                <li>
-                  <button
-                    on:click={() => {
-                      showWithdarawl = true;
-                    }}
-                  >
-                    <div id="icon">
-                      <icon style="color:red;">diamond</icon>
-                    </div>
-                    <p6>Sell Gems</p6>
-                  </button>
-                </li>
                 <li>
                   <button on:click={logOut}>
                     <div id="icon">
@@ -292,12 +260,11 @@
       <div id="footer-left">
         <h2>Site</h2>
         <a>About</a>
-        <a>Home</a>
+        <a>Purchase</a>
       </div>
       <div id="footer-right">
         <h2>Contact</h2>
-        <a>Support</a>
-        <a>Contact Us!</a>
+        <A href="/Help">Support</A>
       </div>
     </footer>
     <div id="love">
@@ -354,6 +321,7 @@
     justify-content: center;
     align-items: center;
     grid-column: 7 / 15;
+    gap: 50px
   }
   #logo {
     display: flex;
