@@ -94,3 +94,11 @@ a:visited{
   text-decoration: underline;
 }
 
+*{
+  color : var(--TextColor)
+}
+textarea{
+
+  background-color : var(--HighlightTone0);
+  border: 1px solid   var(--HighlightTone1);
+}

@@ -32,13 +32,13 @@ type
     TargetNotFound, TargetDoesntMatchUser, InsufficientGems, InsufficientGemsCrirical
     UserNotFound, WithdrawalFundingError,
     WithdrawalMethodNotSupported,
-    MissingConfTarget, NoWithdrawalType, IncorrectGroupingStratagy,
+    MissingConfTarget, NoWithdrawalType, IncorrectGroupingStrategy,
     insufficientFunds, TransactionTriedToSend, UnsupportedWithdrawalMethod,
     MissingAddressForCryptoWithdrawal, DisplayNameCannotEqualUserName,
     PasswordCannotBePublic, FailedToInsertUser, NotFundedEnough, FailedToChangeRow,
     FailedToChangeBalance, BTCAddressNotFound, DepositTimeOut, FailedToInsertTransaction, FailedToInsertOutgoing,
     EmailDoesNotMatch, IncorrectPassword, InvalidPreBet, PreBetFaliedToCommit, InvalidCryptoAddress
-  GroupingStratagy* = enum
+  GroupingStrategy* = enum
     NotCrypto, Group, Single, Special
   Deposit* = object
     address* : string
@@ -330,7 +330,7 @@ proc judgeAllDeposits*(client : BTCClient, db : DbConn, preBets : var seq[PreBet
   return good
 
 proc createWithdrawalInteraction*(db : DbConn, userRowId : int, target : int, gems : uint, depositType = NotCrypto ) : Result[UserWithdrawalEvent, QBetExceptions] =
-  let gems = int(gems)
+  let gems = float(gems)
   let targetValidate = getRowTyped[WithdrawalTargets](db, sql"select * from private.WithdrawalTargets where rowid = ? and userRowId = ? and IsActive = true ", target, userRowId)
   if targetValidate.isNone():
     return err(TargetNotFound)
@@ -403,8 +403,8 @@ proc validateSingleWithdrawal*(clients : CryptoClients, db : DbConn, a : UserWit
     return err(MissingConfTarget)
 
 
-  if a.groupingStratagy != "single":
-    return err(IncorrectGroupingStratagy)
+  if a.groupingStrategy != "single":
+    return err(IncorrectGroupingStrategy)
 
   let gems = getUsersGems(db, a.userRowId)
   if gems.isErr():

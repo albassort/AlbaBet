@@ -32,4 +32,3 @@
     <svelte:component this={routes[currentPath]} {...$$restProps} />
   </div>
 {/if}
-/if}

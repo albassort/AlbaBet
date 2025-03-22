@@ -28,6 +28,7 @@
   import { Li } from 'flowbite-svelte';
   import IdVerifications from './compnents/IdVerifications.svelte';
   import Matches from './compnents/Matches.svelte';
+  import SendMessage from './compnents/SendMessage.svelte';
   let mainHeight = 84;
   let currentUrl = window.location.href;
 
@@ -88,6 +89,7 @@
     '/login/': Login,
     '/ids/': IdVerifications,
     '/matches/': Matches,
+    '/sendmessage/': SendMessage,
   };
   window.addEventListener('popstate', (e) => {
     page.set(window.location.pathname);

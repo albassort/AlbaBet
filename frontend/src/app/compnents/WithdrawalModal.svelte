@@ -1,56 +1,22 @@
-<script>
+<script lang="js">
   import BTCButton from '@assets/BTCButton.png';
-  import InputNumber from './constituent/InputNumber.svelte';
-  import CheckBox from './constituent/CheckBox.svelte';
-  import InputTextCriteria from './constituent/InputTextCriteria.svelte';
-  import { user } from '@app/lib/store';
-
-  let gemInput;
-  let numOfGems = 10000;
-  let group = false;
-  let individual = false;
-  let confirmed = false;
-  import { fly, scale, fade } from 'svelte/transition';
   import { onMount } from 'svelte';
-  import { changePage } from '@app/lib/consts';
-  import { Select } from 'flowbite-svelte';
-  import InputText from './constituent/InputText.svelte';
   import InputBase from './constituent/InputBase.svelte';
-
-  let addObject = {
-    type: 'add',
-  };
-  let text = '';
-
-  function show() {
-    console.log('test');
-  }
-
-  let lastSelected = [group, individual];
-  function manageChecked(groupChange, individualChange) {
-    if (groupChange == true && individualChange == true) {
-      if (lastSelected[0] == false) {
-        individual = false;
-      } else if (lastSelected[1] == false) {
-        group = false;
-      }
+  import InputTextCriteria from './constituent/InputTextCriteria.svelte';
+  import CheckBox from './constituent/CheckBox.svelte';
+  import A from './constituent/A.svelte';
+  import { callAPIPost } from '@app/lib/consts';
+  import { user } from '@app/lib/store';
+  let amount = 200;
+  export let showModal;
+  let width = 3;
+  let preBet = false;
+  function setWidth(input) {
+    width = String(input).length;
+    if (width == 0) {
+      width = 1;
     }
-    lastSelected = [group, individual];
   }
-
-  let criteriaName = {
-    valid: false,
-    options: [
-      {
-        text: 'Name must be between 3 and 36 characters!',
-        result: false,
-        func: (text) => {
-          return text.length >= 2 && 36 > text.length;
-        },
-      },
-    ],
-  };
-
   let criteriaAddress = {
     valid: false,
     options: [
@@ -58,7 +24,7 @@
         text: 'Address must be between 25 and 35 characters',
         result: false,
         func: (text) => {
-          return text.length >= 25 && 36 > text.length;
+          return text.length >= 25 && 50 > text.length;
         },
       },
       {
@@ -66,8 +32,8 @@
         result: false,
         func: (text) => {
           if (text.length >= 3) {
-            let slice = text.slice(0, 3);
-            if (slice[0] == '1' || slice[0] == '3' || slice == 'BC1' || slice == 'bc1') {
+            let slice = text.slice(0, 3).toLowerCase();
+            if (slice[0] == '1' || slice[0] == '3' || slice == 'bc1' || slice == 'bcr') {
               return true;
             }
           }
@@ -77,200 +43,242 @@
     ],
   };
 
-  let configOptions = {
-    withdrawalTargetInt: null,
-    withdrawalTargetObj: {},
-    submissionObject: {},
-  };
-
-  let convert = {
-    BTC: 'crypto',
-  };
-  function topSelector(val) {
-    let targets = $user.userInfo.withdrawaltargets;
-    let obj = {};
-    if (val in targets) {
-      obj = targets[val];
-    } else {
-      console.log('HJAHHAHAH');
-      obj.type = 'new';
+  let showHelp = false;
+  $: amount, setWidth(amount);
+  let address = '';
+  let entries = [];
+  onMount(() => {
+    entries = Object.entries($user.userInfo.withdrawaltargets);
+    if (entries.length != 0) {
+      namedChoice = entries[0][1].cryptoAddress;
+      address = entries[0][1].cryptoAddress;
     }
-    console.log(obj);
-    group = false;
-    individual = false;
-    console.log('MY TIME');
-    if (obj.type != 'new') {
-      configOptions.submissionObject = obj;
-      let withdrawalClass = convert[obj.withdrawalType];
-      console.log(withdrawalClass);
-      configOptions.submissionObject.withdrawalClass = withdrawalClass;
-      configOptions.withdrawalTargetObj = obj;
-      console.log(configOptions.submissionObject.withdrawalClass);
-      addressValid = true;
-      nameValid = true;
-    } else {
-      console.log('OMG I HATE THIS');
-      console.log(obj);
-      configOptions.submissionObject = {};
-      configOptions.withdrawalTargetObj = obj;
-      addressValid = false;
-      nameValid = false;
-    }
-  }
-  function bottomSelector(val) {
-    if (val !== undefined) {
-      configOptions.submissionObject.withdrawalClass = convert[val];
-    }
-    console.log(`SELECTED ${val}`);
-  }
-  function doThing(val) {
-    console.log(val);
-  }
-
-  let showWithdrawal = false;
-
-  let nameValid = true;
-  let addressValid = true;
-
-  function setWithdrawMode(on, mode) {
-    if (on) {
-      if (mode == 'single') {
-        group = false;
-        withdrawMode = 'single';
-      } else if (mode == 'group') {
-        individual = false;
-        withdrawMode = 'group';
+    user.subscribe((user) => {
+      entries = Object.entries(user.userInfo.withdrawaltargets);
+      if (entries.length != 0) {
+        namedChoice = entries[0][1].cryptoAddress;
+        address = entries[0][1].cryptoAddress;
       }
-    } else {
-      if (!group && !individual) {
-        withdrawMode = 'none';
-      }
-    }
-  }
-  function forceNewAddress(newAddresses) {
-    let length = Object.keys($user.userInfo.withdrawaltargets).length;
-    console.log('!');
-    if (length == 0) {
-      newAddress = true;
-    }
-  }
-  let newAddress = false;
-  $: setWithdrawMode(group, 'group');
-  $: setWithdrawMode(individual, 'single');
-  $: forceNewAddress(newAddress);
-  let withdrawMode = 'none';
-  let withdrawalTargets = [];
-  user.subscribe((x) => {
-    console.log('!!!!!!');
-    if (x) {
-      let length = Object.keys(x.userInfo.withdrawaltargets).length;
-      withdrawalTargets = x.userInfo.withdrawaltargets;
-      if (length == 0) {
-        console.log('2!!!!!!!!!2');
-        newAddress = true;
-      }
-    }
+    });
   });
+
+  let individual = false;
+  let group = true;
+
+  function doThing(bool, side) {
+    console.log([bool, side]);
+    if (side == 'group' && bool) {
+      individual = false;
+    }
+    if (side == 'individual' && bool) {
+      group = false;
+    }
+  }
+  let error = '';
+  async function doDeposit() {
+    error = '';
+    if (namedChoice == '') {
+      console.log(address);
+      let response = await callAPIPost('createwithdrawaltarget', {
+        name: newName,
+        withdrawalMethod: 'BTC',
+        address: address,
+      });
+      if (typeof response == 'string') {
+        error = 'UGUGUGUG';
+        return;
+      }
+    }
+
+    let strategy = '';
+    if (individual) {
+      strategy = 'Single';
+    }
+    if (group) {
+      strategy = 'Group';
+    }
+    let name = '';
+    entries.forEach((x) => {
+      if (name != '') {
+        return;
+      }
+      if (x[1].cryptoAddress == address) {
+        name = x[0];
+      }
+    });
+    let response = await callAPIPost('withdrawal', {
+      name: name,
+      amount: Number(amount),
+      strategy: strategy,
+    });
+    console.log(response);
+    if (typeof response == 'string') {
+      error = '!!!!!!';
+      return;
+    } else {
+      success = true;
+    }
+  }
+  $: individual, doThing(individual, 'individual');
+  $: group, doThing(group, 'group');
+  let namedChoice = '';
+  let success = false;
+  let newName = '';
 </script>
 
-<div in:fly id="container">
-  <h4 style="margin: 0px">Withdraw Gems</h4>
-
-  <p6 style="margin: 0px">Convert gems to cryptocurrency</p6>
-  <div class="mid-break" />
-  <div id="payment-button">
-    <button id="BTC-Button">
-      <img alt="BTCBUTTON" src={BTCButton} />
-    </button>
-  </div>
-
-  <div class="mid-break"></div>
-  <div id="withdrawal-options-input">
-    <div class="inner">
-      <InputNumber placeholder="Withdrawal Gems"></InputNumber>
+<div id="container">
+  <div id="top">
+    <div id="top-box">
+      <h4>Sell Gems</h4>
+      <p4>Amount To Sell: {amount}<icon>diamond</icon></p4>
     </div>
-    <div class="inner">
-      {#if !newAddress}
-        <select>
-          {#if $user.userInfo}
-            {#each Object.entries($user.userInfo.withdrawaltargets) as [key, obj], i}
-              {key}
-            {/each}
-          {/if}
-        </select>
-      {:else}
-        <div class style="display:flex; height: 100%; gap: 20px;">
-          <div style="width: 100%">
-            <InputBase type="text" placeholder="Address" />
-          </div>
-          <div style="width: 30%">
-            <InputBase type="text" placeholder="Name" />
-          </div>
+    <div class="mid-break"></div>
+
+    <div id="payment-button">
+      <button id="BTC-Button">
+        <img alt="BTCBUTTON" src={BTCButton} />
+      </button>
+    </div>
+    <div class="mid-break" />
+    <form id="lower">
+      {#if error.length != 0}
+        <div id="error">
+          <h1 style="margin : 0px">{error}</h1>
         </div>
       {/if}
-    </div>
+      {#if success}
+        <div id="success">
+          <h1 style="margin : 0px">Successful!</h1>
+        </div>
+      {/if}
+      <h2 style="margin: 0px">Sell amount:</h2>
+      <div id="gem-input">
+        <icon>diamond</icon>
+        <input
+          readonly={preBet}
+          style="width: {width}ch"
+          bind:value={amount}
+          type="number"
+          min="200"
+          step="1"
+        />
+      </div>
 
-    <div style="width: 50%">
-      <CheckBox checkBoxLabel="New Address" bind:checked={newAddress}></CheckBox>
-    </div>
+      <div id="data-input">
+        <div style="width: 40%">
+          <InputTextCriteria
+            bind:text={address}
+            criteria={criteriaAddress}
+            placeholder="address"
+            disabled={namedChoice != ''}
+            required={true}
+          />
+        </div>
+        <select
+          bind:value={namedChoice}
+          on:change={(value) => {
+            address = namedChoice;
+          }}
+        >
+          {#each entries as [key, val], i}
+            <option selected value={val.cryptoAddress}>{key}</option>
+          {/each}
+          <option value="">Add New Address</option>
+        </select>
+      </div>
+      {#if namedChoice == ''}
+        <div style="width:20%;">
+          <InputBase
+            bind:value={newName}
+            placeholder="Address Name"
+            disabled={namedChoice != ''}
+            required={true}
+          />
+        </div>
+      {/if}
+      <div id="options">
+        <div style="width: 100%">
+          <div style="height: 70px">
+            <CheckBox bind:checked={individual} checkBoxLabel="Individual Withdrawal" />
+          </div>
+          <ul>
+            <li>
+              <p1>+ Lower Fees </p1>
+            </li>
+            <li>
+              <p1>+ Faster</p1>
+            </li>
+            <li>
+              <p1>- More anonymous </p1>
+            </li>
+          </ul>
+        </div>
+        <div style="width: 100%">
+          <div style="height: 70px">
+            <CheckBox bind:checked={group} checkBoxLabel="Group Withdrawal" />
+          </div>
+          <ul>
+            <li>
+              <p1>+ Lower Fee </p1>
+            </li>
+            <li>
+              <p1>- Slower</p1>
+            </li>
+            <li>
+              <p1>+ More anonymous </p1>
+            </li>
+          </ul>
+        </div>
+      </div>
+      <div id="submit">
+        <button
+          on:click={(e) => {
+            e.preventDefault();
+            doDeposit();
+          }}
+          type="submit"
+          style="width: i%"
+        >
+          Sell Gems!
+        </button>
+        <button type="button" style="width: 10%" on:click={() => (showHelp = !showHelp)}
+          >Need help?</button
+        >
+      </div>
+
+      {#if showHelp}
+        <div id="help">
+          <A
+            callBack={() => {
+              showModal = false;
+            }}
+            href="/FAQ?highlight=4"
+          >
+            <button style="width : 100%">Confused about withdrawal targets?</button>
+          </A>
+          <button>2</button>
+        </div>
+      {/if}
+    </form>
   </div>
-
-  <div in:fly id="withdrawal-options">
-    <CheckBox bind:checked={group} checkBoxLabel="Group Withdrawal" />
-    <CheckBox bind:checked={individual} checkBoxLabel="Individual Withdrawal" />
-  </div>
-  {#if withdrawMode == 'group'}
-    <div in:fly>
-      <small
-        >By using group withdrawal, your withdrawal will happen at the next group withdrawal
-        interval
-      </small>
-      <br />
-      <p6>Pros: Lower Fees</p6>
-      <br />
-      <p6>Cons: Slower, Less Anonymus</p6>
-      <br />
-    </div>
-  {:else if withdrawMode == 'single'}
-    <div in:fly>
-      <small>By using single withdrawal, your gems are withdrawaled immediately</small>
-      <br />
-      <p6>Pros: Faster, More Anonymus</p6>
-      <br />
-      <p6>Cons: Higher Fees</p6>
-      <small>Estimated Fees: 2000 SAT</small>
-    </div>
-  {/if}
-  <br />
-
-  <div class="mid-break" />
-  <div style="height: 50px; margin-bottom: 30px;" in:fly out:fly>
-    <CheckBox bind:checked={confirmed} checkBoxLabel="Confirm!" />
-    <small>By clicking confirm you confirm that this transaction may not be refundable</small>
-  </div>
-
-  <button>Submit</button>
 </div>
 
 <style>
-  #payment-button {
-    display: grid;
-    align-content: center;
-    height: 50px;
-    grid-template-columns: 1fr 1fr 1fr 1fr;
-    margin-bottom: 1vw;
+  * {
+    color: var(--TextColor);
   }
-  #BTC-Button:hover {
-    background-color: #f09010;
+  #lower {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    width: 100%;
+    background-color: var(--BackTone1) !important;
+    gap: 1vh;
   }
-  #payment-button *:hover {
-    cursor: grab;
+  #top-box {
+    background-color: var(--BackTone0);
   }
-
-  h1 {
-    margin-top: 0px;
-  }
-
   #BTC-Button {
     all: initial;
     background-color: #f7931a;
@@ -278,58 +286,159 @@
     display: flex;
     justify-content: center;
   }
-  #container {
-    padding: 20px;
-    overflow-y: scroll;
-    overflow-x: hidden;
-
-    max-height: 90vh;
-    min-height: 55vh;
-    width: 75vw;
-    color: var(--TextColor);
-    background-color: var(--BackTone0);
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding-bottom: 50px;
+  #BTC-Button:hover {
+    background-color: #f09010;
   }
 
-  button {
-    width: 100%;
+  #payment-button *:hover {
+    cursor: grab;
   }
-  #withdrawal-options-input {
-    display: flex;
-    gap: 50px;
-  }
-
-  #withdrawal-options-input * {
-    width: 100%;
+  #payment-button {
+    display: grid;
+    align-content: center;
     height: 50px;
+    grid-template-columns: 1fr 1fr 1fr 1fr;
   }
-
-  #withdrawal-options {
+  .total-box {
+    margin-left: auto;
     display: flex;
-    gap: 10px;
-    height: 60px;
-    margin-top: 20px;
-  }
-  .col {
-    padding: 0px;
-    width: 100%;
-    height: 100%;
-    margin: 0px;
-  }
-  .col legend {
-    padding: 0px;
-    margin: 0px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    max-width: 400px;
+    min-width: 235px;
+    font-family: monospace;
+    margin-right: 5px;
     font-size: 15px;
   }
-  fieldset {
-    border: 10px;
+  #copy {
+    width: fit-content;
   }
-  :global(.input-wrapper) {
-    background-color: var(--BackTone1);
+  #coin-total {
+  }
+  #top {
+    display: flex;
+    text-align: left;
+    flex-direction: column;
+  }
+  #top h4 {
+    margin-top: 0px;
+    font-size: 25px;
+    margin-bottom: 10px;
+  }
+  #container {
+    padding: 10px;
+    padding-top: 20px;
+    max-height: 90vh;
+    width: 75vw;
+    display: block;
+    flex-direction: column;
+    justify-items: center;
+    text-align: center;
+    padding-bottom: 2px;
+    overflow: scroll;
+    background-color: var(--BackTone0);
+    padding-bottom: 20px;
+    border: 3px solid var(--BorderToneDark);
+  }
+  #qr {
+    display: flex;
+    min-height: 100px;
+    max-height: 300px;
+    margin-bottom: 25px;
+    width: 250px;
+    justify-content: center;
+    margin-left: auto;
+    margin-right: auto;
+  }
+  button {
+    all: ini;
+  }
+  #submit {
+    display: flex;
+    flex-direction: column;
+    text-align: center;
+    justify-content: center;
+    align-content: center;
+    gap: 0.5vw;
+    font-size: 20px;
+    width: 100%;
+  }
+  #submit * {
+    margin-left: auto;
+    margin-right: auto;
+    width: 50%;
+  }
 
-    border: 1px solid var(--HighlightTone2);
+  #gem-input {
+    height: 50px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    color: var(--TextColor);
+    font-size: 50px;
+    margin-top: 2vw;
+    margin-bottom: 2vw;
+    white-space: nowrap;
+  }
+  #gem-input input::-webkit-outer-spin-button,
+  input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  #gem-input input {
+    display: inline-block;
+    all: initial;
+    color: var(--TextColor);
+    font-size: 50px;
+    width: fit-content;
+    justify-content: center;
+    width: fit-content;
+    display: flex;
+    justify-content: centewr;
+    font-family: monospace;
+    width: 1ch;
+    -moz-appearance: textfield;
+  }
+
+  :global(#help a, #help button) {
+    width: 30%;
+  }
+  /* Firefox */
+  #data-input {
+    display: flex;
+    gap: 15px;
+    width: 100%;
+    justify-content: center;
+  }
+  #options {
+    margin-bottom: 2vw;
+    width: 50%;
+    display: flex;
+    gap: 40px;
+    min-height: 100px;
+  }
+  li {
+    width: fit-content;
+  }
+  #help {
+    display: flex;
+    width: 100%;
+    align-self: center;
+    justify-content: center;
+    gap: 5%;
+    margin-left: 30px;
+    margin-right: 30px;
+  }
+  #error {
+    background-color: red;
+    padding: 20px;
+    color: white;
+  }
+  #success {
+    background-color: green;
+    padding: 20px;
+    color: white;
   }
 </style>

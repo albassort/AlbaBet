@@ -54,7 +54,7 @@ type
     isComplete* : bool
     isActive* : bool
     totalGems* : int
-    groupingStratagy* : string
+    groupingStrategy* : string
     confTargets* : Option[uint]
     priceUsdATOTS* : float
     timeCompleted* : Option[DateTime]
@@ -160,7 +160,36 @@ type
     IpAddress* : string
     RequestHeader* : JsonNode
     LoginTokenRowId* : int
-  
+  UserInboxMessages* = object
+    rowid*: int64
+    time*: DateTime
+    recipient*: int64
+    header*: string
+    body*: string
+    relatedinquiry*: Option[int64]
+    readnotification*: bool
+    readinbox*: bool
+    timenotificationread*: Option[DateTime]
+    timeinboxread*: Option[DateTime]
+    author*: string
+    parentid*: Option[int64]
+    toadmin*: bool
+    canreply*: bool
+
+  Inquiry* = object
+    rowid*: int64
+    time*: DateTime
+    userrowid*: Option[int64]
+    viewed*: bool
+    viewtime*: Option[DateTime]
+    complete*: bool
+    completetime*: Option[DateTime]
+    category*: string
+    subject*: string
+    body*: string
+    email*: string
+
+
 template formPortableException() : PortableException =
   let e = getCurrentException()
   let msg = getCurrentExceptionMsg()
@@ -274,7 +303,7 @@ const getUserGemsPrepared = sql"select Gems from private.UserData where RowId = 
 const insertOutgoingTransaction = sql"""
 insert into private.OutgoingTransaction
 (WithdrawalEventId, PriceUsdATOTS, CoinType,
-CoinValue, ValueUsd, TransactionId
+CoinValue, ValueUsd, TransactionId,
 ValueUsdAtGeneration, FeeValueUsd)
 VALUES (?, ?, ?,    ?, ?, ?,   ?, ?) returning RowId
 """
@@ -312,9 +341,9 @@ const insertToken = sql"""insert into private.TokenIssued(
 ) VALUES (?, ?, ?, ?, ?, ?) returning rowid
 """;
 
-const insertInquiryRoot* = sql"""
-insert into Meta.Inquiry(UserRowId, Category, Subject, Body) 
-VALUES(NULLIF(?, -1), ?, ?, ?) RETURNING ROWID
+const insertInquiry* = sql"""
+insert into Meta.Inquiry(UserRowId, Category, Subject, Body, Email) 
+VALUES(NULLIF(?, -1), ?, ?, ?, ?) RETURNING ROWID
 """ 
 
 proc insertNewUser*(db : DbConn, userName, displayName, passwordBlock, saltIv, email : string) : Result[User, PortableException] =
@@ -365,14 +394,15 @@ proc insertTransaction*(db : DbConn, fee : float, NumOfOutputs : uint, transacti
 proc insertOutputTransactionCrypto*(db : DbConn, withdrawalId, transactionId : int,
                                   CoinType : string,
                                   UsdPrice, CoinValue, oldValue, fee : float ) : Result[int, PortableException]  =
-    ok parseInt db.getRow(insertOutgoingTransaction, withdrawalId, UsdPrice, CoinType, CoinValue, UsdPrice*CoinValue, transactionId,oldValue, UsdPrice * fee )[0]
+    ok parseInt db.getRow(insertOutgoingTransaction, withdrawalId, UsdPrice, CoinType, 
+    CoinValue, UsdPrice*CoinValue, transactionId, oldValue, UsdPrice * fee )[0]
 
-proc getUsersGems*(db : DbConn, userRowId : int) : Result[int, DbExceptions] =
+proc getUsersGems*(db : DbConn, userRowId : int) : Result[float, DbExceptions] =
    let output = db.getRow(getUserGemsPrepared, userRowId)[0]
    if output == "":
      return err(UserNotFound)
    else:
-     ok(parseInt(output))
+     ok(parseFloat(output))
 
 proc getGemConversionRate*(db : DbConn) : float =
    return parseFloat db.getRow(sql"select GemToBtc from meta.ConfigTable;")[0]
@@ -527,7 +557,6 @@ proc endMatch*(db : DbConn, matchId, winningChoice : int, userId = 0) : Result[i
     return err()
   let topBetter = portions.sorted((x,y)=> cmp(x[2], y[2])).reversed()[0][0]
 
-  db.exec(sql"BEGIN")
   db.exec(sql"UPDATE bets.Match SET isComplete = true where rowId = ?", matchId)
 
   let matchResultRowId = parseInt db.getRow(sql"""
@@ -535,6 +564,7 @@ proc endMatch*(db : DbConn, matchId, winningChoice : int, userId = 0) : Result[i
     MatchId, Outcome, LargestBetter, TotalGemsBet, TotalBetters,
     AveragePerBetter, TotalGemsBetByCatagory, Judge)
     Values(?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0)) returning rowId
+    
     """,
     matchId, winningChoice, topBetter, total, len(portions), int(total)/len(portions), $totals, userId)[0]
 

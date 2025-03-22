@@ -533,15 +533,25 @@ create table Meta.Inquiry(
     ParentId Integer references Meta.Inquiry (RowId),
     Category varchar(64) not null,
     Subject varchar(64) not null,
-    Body Text not null
+    Body Text not null,
+    Email varchar(128) not null
 );
 
-create table private.UserNotifications(
+create table private.UserInboxMessages(
     RowId SERIAL PRIMARY KEY,
-    Subject text not null,
-    Body text not null,
-    Seen bool default false not null
-)
+    Time Timestamp default UTC() not null,
+    Recipient Integer references private.Users (RowId),
+    Header varchar(64) not null,
+    body text not null,
+    relatedInquiry Integer references Meta.inquiry (RowId),
+    ReadNotification bool default false not null,
+    ReadInbox bool default false not null,
+    TimeNotificationRead timestamp,
+    TimeInboxRead timestamp,
+    Author varchar(24) default 'Admin' not null,
+    ParentId Integer references private.UserInboxMessages(rowid),
+    ToAdmin bool default false not null
+);
 -- select ChoiceId from bets.Match where MatchId = ? and UserId = ? LIMIT 1;
 --create table bets.PotRegistry(
 --    RowId SERIAL PRIMARY KEY,

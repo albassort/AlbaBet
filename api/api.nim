@@ -85,10 +85,14 @@ type
     finished* : bool
     expired* : bool
     timeEnded* : Option[Unix]
+  UserInboxNotification* = object
+    time : Unix 
+    header : string
+    messageId : int
   WithdrawalEventRequest = object
     name : string
     amount : uint
-    stratagy : GroupingStratagy
+    strategy : GroupingStrategy
   LoginRequest = object
     password : string
     username : string
@@ -99,7 +103,7 @@ type
     isComplete : bool
     isActive : bool
     totalGems : int
-    groupingStratagy : string
+    groupingStrategy : string
     targetName : string
     timeCompleted : Option[DateTime]
   InfluencerData = object
@@ -129,9 +133,11 @@ type
     bets : seq[Pots]
     matchOutcomes : Table[string, (float, string,string, int)]
     gemChangeOverTime : seq[Option[GemChangeEvent]]
+    isInfluencer : bool
     influnecerData : seq[InfluencerData]
     promoCodeData : seq[Option[PromoCodes]]
     roles : seq[string]
+    unreadMessages : seq[UserInboxNotification]
   GemChangeEvent = object
     time : Unix
     isDeposit : bool
@@ -183,7 +189,7 @@ type
     time* : Unix
     isComplete* : bool
     totalGems* : int
-    groupingStratagy* : string
+    groupingStrategy* : string
     timeCompleted* : Option[Unix]
   WithdrawalTargetsPublic* = object
     withdrawalType : string
@@ -225,10 +231,11 @@ type
     betDecided : bool
     winner : int = -1
     commissionPercentage : float
-  Inquiry = object
+  InquiryRequest = object
     subject : string
     category : string
     body : string
+    email : string
   SearchRequest = object 
     players : Option[seq[string]]
     events : Option[seq[string]]
@@ -304,9 +311,6 @@ proc getLastAccessed(a : Request, cacheRowId : var int) : Option[int] =
       limit
           1;
     """, bearer.get())
-  echo "==!"
-  echo query
-  echo "==!"
   if query[0] == "":
     cacheRowId = -1
   else:
@@ -395,10 +399,10 @@ template ApiJsonRequest[T](a : Request, b : ApiData, body : var T, verifiedUser 
     try:
       (parseJson a.body).to(T)
     except CatchableError as e:
-      a.respond(400, "Missing/Incorrect paramaters!")
+      a.respond(400, "Missing/Incorrect paramaters!", respondPreflight(a))
       return
 
-  let user = checkBarrer(a,b)
+  let user = checkBearer(a,b)
   if user.isNone():
     return
   verifiedUser = user.get()
@@ -459,14 +463,12 @@ template respondJson[T](a : Request, b : ApiData, successful : bool, params : T,
   let response = makeResponse(successful, params)
   var compressionMethod : CompressionOptions
   var headers = makeJsonheaders(a, compressionMethod)
-  echo getMonoTime()-t1
   let compressedResponse = compressData(compressionMethod, response)
   headers["content-length"] = $(compressedResponse.len)
   if customHeaders != nil:
     for (key,pair) in customHeaders.pairs:
       headers[key] = pair
   
-  echo getMonoTime()-t1
   a.respond(200, compressedResponse, headers)
 
 proc makeResponse[T](successful : bool, a : T) : string =
@@ -529,7 +531,7 @@ proc parseUintFromParams(key : string, default : uint, params : Table[string, st
         echo e[]
         default
 
-proc checkBarrer(a : Request, b : ApiData, close = true) : Option[User] =
+proc checkBearer(a : Request, b : ApiData, close = true) : Option[User] =
   let tokenSome = getBearer(a)
   if tokenSome.isNone():
     if close:
@@ -568,7 +570,7 @@ proc checkBarrer(a : Request, b : ApiData, close = true) : Option[User] =
   return user
 
 proc isUnauthorized(a : Request, b : ApiData, thePath : string, rolesAllowed : HashSet[string], userRowId : var int) : bool =  
-  let user = checkBarrer(a,b)
+  let user = checkBearer(a,b)
   let path = thePath
   if user.isNone():
     sendMessageToDiscord(
@@ -633,7 +635,6 @@ proc generateAdminLoginCode(a : Request, b : ApiData) =
 
 
   let hexStr = createHexStr(code)
-  echo hexStr.len
   b.db.exec(sql"INSERT INTO private.AdminLoginCode(Code) VALUES(?)", hexStr)
   var response : GenericResponse[string]
   response.code = hexStr
@@ -671,7 +672,6 @@ proc login(a : Request, b : ApiData) =
       break validateLogin
 
     # we logged in right, and we are admin protected and we have an authcode
-    echo body
     let signedAuth = body.adminAuthCode.get()
     let codes = b.db.getAllRows(sql" SELECT rowid, code  FROM private.AdminLoginCode  WHERE IsUsed = false AND (TimeIssued + (ExpireTimeSeconds * INTERVAL '1 second')) > UTC()")
     echo "2"
@@ -755,42 +755,6 @@ proc register(a : Request, b : ApiData) =
 
   login(a,b)
 
-proc createWithdrawalTarget(a : Request, b : ApiData) =
-  var verifiedUser : User
-  var body : NewWithdrawalTarget
-  ApiJsonRequest[NewWithdrawalTarget](a, b, body, verifiedUser)
-
-  case body.withdrawalMethod:
-    of BTC:
-      let length = body.address.len
-      if not (length > 25 and 50 >= length):
-        a.respond(400, "Invalid BTC Address! 1 ")
-        return
-      let start = body.address[0 .. 1]
-      if start[0] != '1' and start[0] != '3' and start != "bc":
-        a.respond(400, "Invalid BTC Address! 2 ")
-        return
-
-      let addressValidate = validateAddress(b.cryptoClients.btc, body.address)
-      if not addressValidate.hasResult:
-        a.respond(400, "Invalid BTC Address! 3")
-        return
-        #do debug thing
-      let valid = addressValidate.resultObject["isvalid"].getBool()
-      if not valid:
-        a.respond(400, "Invalid BTC Address 4!", respondPreflight(a))
-        return
-
-      let name = b.db.getRow(sql"select * from private.WithdrawalTargets where userRowId = ? and (name = ? or CryptoAddress = ?) and IsActive = true limit 1", verifiedUser.userRowId, body.name, body.address)
-      # print name
-      if name[0].len != 0:
-        a.respond(400, "Name/Address already taken by other target!", respondPreflight(a))
-        return
-
-      let newWithdrawalTarget = addCryptoWithdrawalTarget(b.db, verifiedUser.userRowId, $(body.withdrawalMethod), body.address, body.name)
-
-      a.respond(200, "", respondPreflight(a))
-      return
 
 proc createDepositEvent(a : Request, b : ApiData) =
   #TODO: Randomly this just doesn't work and idk why.'
@@ -815,9 +779,10 @@ proc createDepositEvent(a : Request, b : ApiData) =
   respondJson(a,b, true, responseObject[])
 
 #proc createDepositRequest(a : Request, b : ApiData) =
+
 proc doThing(a : Request, b : ApiData) =
   try:
-    let user = checkBarrer(a,b)
+    let user = checkBearer(a,b)
     if user.isNone():
       echo "No auth!"
       return
@@ -841,42 +806,6 @@ proc getDepositEvents(user : User ,b : ApiData) : seq[UserDepositEventPublic] =
 # print totalEvents
   return publicEvents
 
-proc createWithdrawalEvent(a : Request, b : ApiData) =
-  var verifiedUser : User
-  var body : WithdrawalEventRequest
-  ApiJsonRequest[WithdrawalEventRequest](a, b, body, verifiedUser)
-
-  if 200 > body.amount:
-    a.respond(400, "Withdrawal amount must be at least 200 gems!")
-    return
-
-  if body.name.len > 64 or 3 > body.name.len:
-    a.respond(400, "Invalid name length!",  respondPreflight(a))
-
-  let target = b.db.getRow(sql"""select rowId from private.WithdrawalTargets where userRowId = ? and Name = ? and IsActive = true""",
-    verifiedUser.userRowid, body.name
-  )[0]
-
-  if target.len == 0:
-    a.respond(400, "No withdrawal target found!",  respondPreflight(a))
-    return
-  let request = createWithdrawalInteraction(b.db, verifiedUser.userRowId, parseInt target, body.amount, body.stratagy )
-  if request.isErr():
-    a.respond(400, $request.error(),  respondPreflight(a))
-    return
-
-  let validRequest = request.get()
-  var result = new UserWithdrawalEventResponse
-
-  result[].targetName = body.name
-  result[].time = toUnix validRequest.time
-  result[].isComplete = validRequest.isComplete
-  result[].isActive = validRequest.isActive
-  result[].groupingStratagy = validRequest.groupingStratagy
-  result[].timeCompleted =  validRequest.timeCompleted
-
-  respondJson(a,b, true, result[])
-
 
 proc getUserDataImpl(verifiedUser : User, b : ApiData) : UserDataResponse =
   let gems = parseFloat b.db.getRow(sqL"select gems from private.userData where rowId = ?", verifiedUser.userRowId)[0]
@@ -896,13 +825,13 @@ proc getUserDataImpl(verifiedUser : User, b : ApiData) : UserDataResponse =
   publicEvents.setLen(withdrawalEvents.len)
   for x in 0 .. withdrawalEvents.high:
     let event = withdrawalEvents[x]
+    echo event
     let public = new UserWithdrawalEventPublic
     copyToSubset(event, public[])
     let target = withdrawalTargets.filter(x=>x.rowId == event.withdrawalTarget)
     public[].withdrawalTargetName = target[0].name
     publicEvents[x] = public[]
-    # print publicEvents
-    #
+    echo publicEvents.len
  
   let allBets = fastRowsTyped[Pots](b.db, sql"""
       select * from bets.pots where userRowId = ? order by TimeCreated asc
@@ -961,9 +890,11 @@ proc getUserDataImpl(verifiedUser : User, b : ApiData) : UserDataResponse =
 
   let promoCodes = fastRowsTyped[PromoCodes](b.db, sql"select PromoCodes.timeCreated, PromoCode, CommissionPercent, PromoCodes.IsActive, count(*) from private.Users join Meta.PromoCodes on Code = PromoCode  where PromoCode in (select Code from meta.PromoCodes where userRowId = 1055) group by PromoCode, TimeCreated, CommissionPercent, PromoCodes.isActive;", $verifiedUser.userrowid).toSeq()
 
-  print gemsWonByMatch
+  let pendingMessages = fastRowsTyped[UserInboxNotification](b.db, sql"select time, header, rowid from private.userinboxmessages where readnotification = false and recipient = ?", verifiedUser.userRowId).toSeq().map(x=>x.get())
+
   let depositEvents = getDepositEvents(verifiedUser, b)
   var response = new UserDataResponse
+  response[].unreadMessages = pendingMessages
   response[].promoCodeData = promocodes
   response[].matcHOutcomes = gemsWonByMatch
   response[].gemChangeOverTime = rollingSum
@@ -978,12 +909,215 @@ proc getUserDataImpl(verifiedUser : User, b : ApiData) : UserDataResponse =
   response[].email = verifiedUser.email
   response[].idVerified = verifiedUser.idVerified
   response[].gems = gems
+  response[].isInfluencer = verifiedUser.isInfluencer
   response[].influnecerData = influnecerData
   response[].roles = verifiedUser.specialRoles
+  print response[].withdrawalEvents
   return response[]
+  
+proc sendUserUpdate(verifiedUser : User, b : ApiData) = 
+    var userPacket = KeepAlivePacket(packetType: Query)
+    let newUserInfo = getUserDataImpl(verifiedUser, b)
+    userPacket.message = toJson newUserInfo
+    userPacket.path = "userevents"
+    userPacket.userRowId = verifiedUser.userRowId
+    keepAliveChannel.send(userPacket)
+
+proc getMessages(a : Request, b : ApiData) =
+  let user = checkBearer(a,b)
+  if user.isNone():
+    return
+  let verifiedUser = user.get()
+
+  let uri = convertUriQueryToTable a.path
+  var page = parseInt uri.getOrDefault("PAGE", "0")
+  let id = parseInt uri.getOrDefault("ID", "-1")
+  let chain = parseBool uri.getOrDefault("CHAIN", "false")
+  var results : seq[UserInboxMessages]
+
+  if (id == -1 and page == 0 and not chain) or page != 0:
+    results = fastRowsTyped[UserInboxMessages](b.db, sql"select * from private.userinboxmessages where recipient = ? order by rowid desc limit 10 offset 10*? ", verifiedUser.userRowId, page).toSeq().map(x=>x.get())
+  elif chain and id != -1:
+    results = fastRowsTyped[UserInboxMessages](b.db,
+              sql""" 
+              with recursive parents as (
+                select * from private.UserInboxMessages where rowid = ? and recipient = ?
+                UNION ALL
+                select uim.* from private.UserInboxMessages as uim join parents on uim.rowid = parents.ParentId
+              ), children as (
+                select * from private.UserInboxMessages where rowid = ? and recipient = ?
+                UNION ALL
+                select uim.* from private.UserInboxMessages as uim join children on uim.parentId = children.rowid
+              ) 
+              select * from parents union select * from children order by time desc;
+              """, id, verifiedUser.userRowId, id, verifiedUser.userRowId 
+    ).toSeq().map(x=>x.get)
+  else:
+    results = fastRowsTyped[UserInboxMessages](b.db, sql"select * from private.userinboxmessages where recipient = ? and rowId = ?", verifiedUser.userRowId, id).toSeq().map(x=>x.get())
+
+  let rowids = results.map(x=>x.rowid)
+
+  b.db.exec(sql"BEGIN;")
+  var failure = false 
+  try:
+    for x in rowids:
+      b.db.exec(sql"update private.userinboxmessages set ReadInbox = true, TimeNotificationRead = UTC(), readnotification = true, ReadInbox = true where rowid = ?", rowids)
+  except:
+    b.db.exec(sql"ROLLBACK;")
+    failure = true
+  if not failure:
+    b.db.exec(sql"commit")
+  
+  let total = parseInt b.db.getRow(sql"select count(*) from private.UserInboxMessages where recipient = ?", verifiedUser.userRowId)[0]
+
+  let inquires = results.filter(x=> x.relatedinquiry.isSome).map(x=>x.relatedinquiry.get())
+  let inquired = fastRowsTyped[Inquiry](b.db, sql"select * from meta.Inquiry where rowid = any (?)", dollarPostgres(inquires)).toSeq().keyval(x=> x.get().rowid, y=> y.get())
+  let result = %* {
+      "messages" : results,
+      "totalMessages" : total,
+      "pageLength" : 10,
+      "page" : page,
+      "inquires" : inquired
+    }
+
+  sendUserUpdate(verifiedUser, b)
+  respondJson(a,b, true, result)
+
+
+proc setRead(a : Request, b : ApiData) =
+  var verifiedUser : User
+  var body : seq[int]
+  ApiJsonRequest(a, b, body, verifiedUser)
+  print body
+  b.db.exec(sql"update private.userinboxmessages set ReadInbox = true, readnotification = true where rowid = any (?) and recipient = ?", dollarPostgres(body), verifiedUser.userRowId)
+  a.respond(200, "", respondPreflight(a))
+  sendUserUpdate(verifiedUser, b)
+
+proc sendMessage(a : Request, b : ApiData) =
+  var userId : int
+  let rejected = isUnauthorized(a, b,  "sendMessage", toHashSet(@["moderator"]), userId)
+  if rejected:
+    return 
+
+  let body = parseJson(a.body)
+  
+  let user = body["user"].getInt()
+  let header = body["header"].getStr()
+  let textbody = body["body"].getStr()
+  let inquieryId = body["inquiry"].getInt()
+  let canReply = body["canReply"].getBool()
+
+  let verifiedUser = getRowTyped[User](b.db, sql"select * from private.users where rowid = ?", user).get()
+
+  b.db.exec(sql"insert into private.UserInboxMessages(Recipient, Header, Body, relatedInquiry, CanReply) values (?,?,?, NULLIF(?, -1), ?)", user, header, textbody, inquieryId, canReply)
+  a.respond(200, "", respondPreflight(a))
+
+  sendUserUpdate(verifiedUser, b)
+
+proc submitMessage(a : Request, b : ApiData) =
+  let user = checkBearer(a,b)
+  if user.isNone():
+    return
+  let verifiedUser = user.get()
+
+  let body = parseJson(a.body)
+  
+  let textbody = body["body"].getStr()
+  let parent = body["parentId"].getInt()
+
+  echo (verifiedUser.userRowId, parent) 
+
+  let parentMessage = getRowTyped[UserInboxMessages](b.db, sql"select * from private.userinboxmessages where recipient = ? and rowId = ?", verifiedUser.userRowId, parent)
+
+  if parentMessage.isNone():
+    a.respond(404, "Not Found!", respondPreflight(a))
+    return
+
+  if not parentMessage.get().canReply:
+    a.respond(400, "Cant Reply!", respondPreflight(a))
+    return
+  b.db.exec(sql"""insert into private.UserInboxMessages
+  (ToAdmin, Header, Author, Body, ParentId) 
+  values (true, 'User Reply', ?, ?, ?)
+  """, verifiedUser.displayName, textbody, parent)
+
+  b.db.exec(sql"UPDATE private.UserInboxMessages set CanReply = false where rowId = ?", parent)
+
+  a.respond(200, "", respondPreflight(a))
+
+  sendUserUpdate(verifiedUser, b)
+
+proc createWithdrawalEvent(a : Request, b : ApiData) =
+  var verifiedUser : User
+  var body : WithdrawalEventRequest
+  ApiJsonRequest[WithdrawalEventRequest](a, b, body, verifiedUser)
+
+  if 200 > body.amount:
+    a.respond(400, "Must be at least 200 gems!")
+    return
+
+  let target = b.db.getRow(sql"""select rowId from private.WithdrawalTargets where userRowId = ? and Name = ? and IsActive = true""",
+    verifiedUser.userRowid, body.name
+  )[0]
+
+  if target.len == 0:
+    a.respond(400, "No target found!",  respondPreflight(a))
+    return
+  let request = createWithdrawalInteraction(b.db, verifiedUser.userRowId, parseInt target, body.amount, body.strategy )
+  if request.isErr():
+    a.respond(400, $request.error(),  respondPreflight(a))
+    return
+
+  let validRequest = request.get()
+  var result = new UserWithdrawalEventResponse
+
+  result[].targetName = body.name
+  result[].time = toUnix validRequest.time
+  result[].isComplete = validRequest.isComplete
+  result[].isActive = validRequest.isActive
+  result[].groupingStrategy = validRequest.groupingStrategy
+  result[].timeCompleted =  validRequest.timeCompleted
+
+  sendUserUpdate(verifiedUser, b)
+  respondJson(a,b, true, result[])
+
+proc createWithdrawalTarget(a : Request, b : ApiData) =
+
+  var verifiedUser : User
+  var body : NewWithdrawalTarget
+  ApiJsonRequest[NewWithdrawalTarget](a, b, body, verifiedUser)
+
+  case body.withdrawalMethod:
+    of BTC:
+      let length = body.address.len
+      if not (length > 25 and 64 >= length):
+        a.respond(400, "Invalid BTC Address! 1 ", respondPreflight(a))
+        return
+
+      let addressValidate = validateAddress(b.cryptoClients.btc, body.address)
+      if not addressValidate.hasResult:
+        a.respond(400, "Invalid BTC Address! 3", respondPreflight(a))
+        return
+        #do debug thing
+      let valid = addressValidate.resultObject["isvalid"].getBool()
+      if not valid:
+        a.respond(400, "Invalid BTC Address 4!", respondPreflight(a))
+        return
+
+      let name = b.db.getRow(sql"select * from private.WithdrawalTargets where userRowId = ? and (name = ? or CryptoAddress = ?) and IsActive = true limit 1", verifiedUser.userRowId, body.name, body.address)
+      # print name
+      if name[0].len != 0:
+        a.respond(400, "Name/Address already taken by other target!", respondPreflight(a))
+        return
+
+      let newWithdrawalTarget = addCryptoWithdrawalTarget(b.db, verifiedUser.userRowId, $(body.withdrawalMethod), body.address, body.name)
+
+      sendUserUpdate(verifiedUser, b)
+      respondJson(a,b, true, "")
+      return
 
 proc getUserData(a : Request, b : ApiData) =
-  let user = checkBarrer(a,b)
+  let user = checkBearer(a,b)
   if user.isNone():
     return
   let verifiedUser = user.get()
@@ -1050,7 +1184,8 @@ proc makeBet(a : Request, b : ApiData) =
   if betResult.isErr():
     var response : GenericResponse[string]
     response.code = $betResult.error()
-    respondJson(a,b, false, response)
+    
+    a.respond(400, $betResult.error(), respondPreflight(a))
     return
 
   let gemsByChoiceIndex = b.db.getAllRows(sql"select choiceIndex, sum(GemsBet) from bets.pots where matchid = ? group by choiceindex", matchIndex)
@@ -1101,12 +1236,7 @@ proc makeBet(a : Request, b : ApiData) =
 
   betResponse.totalOnBet = userBet
 
-  var userPacket = KeepAlivePacket(packetType: Query)
-  let newUserInfo = getUserDataImpl(verifiedUser, b)
-  userPacket.message = toJson newUserInfo
-  userPacket.path = "userevents"
-  userPacket.userRowId = verifiedUser.userRowId
-  keepAliveChannel.send(userPacket)
+  sendUserUpdate(verifiedUser, b)
   let matchidString = $(body.matchId)
 
   let newGems = fastRowsTyped[(seq[float],)](b.db, sql"select gems from bets.matchData where matchId = ?", matchidString).toSeq()[0].get()[0]
@@ -1129,11 +1259,8 @@ proc getAllMatches(a : Request, b : ApiData) =
     var gemsOrdered = newSeq[int](2)
     for x in val:
       let index = x[2]-1
-      echo gemsOrdered
       if index >= gemsOrdered.len:
         gemsOrdered.setLen(index+1)
-      echo gemsOrdered
-      echo index
       gemsOrdered[index] = x[3]
   
     result[key]["gems"] = %* gemsOrdered
@@ -1144,17 +1271,14 @@ proc getMatches(a : Request, b : ApiData)  =
   let data = fastRowsTyped[Match](b.db, sql"select * from bets.Match where IsActive = true")
   .toSeq()
   .keyVal(x=> x.get(). matchId, x=> x.get())
-  echo getMonoTime()-t1
   let shasum = $secureHash(toJson(data))
   # print a.headers
-  echo getMonoTime()-t1# 
   if "If-None-Match" in a.headers:
     if a.headers["If-None-Match"] == shasum:
       a.respond(304, "")
       return
   let maxAge = {"ETag" : shasum }.newTable()
   respondJson(a, b, true, data, maxAge)
-  echo getMonoTime()-t1
 
 proc getBetData(betValid : Match, b : ApiData) : BetState = 
   let matchId = betValid.matchId
@@ -1312,7 +1436,6 @@ proc matchUpdates(a : Request, b : ApiData)  =
     except:
       a.respond(403, "", respondPreflight(a))
       return
-  echo matchId
   var bet =
     try:
       getRowTyped[Match](b.db, sql"select * from bets.Match where  MatchId = ?", matchId )
@@ -1373,7 +1496,6 @@ proc searchForBets(a : Request, b : ApiData) =
       a.respond(400, "Missing/Incorrect paramaters!")
       return
 
-  echo params
   if params.players.isNone() and params.events.isNone() and params.games.isNone():
     a.respond(200, "{}", respondPreflight(a))
     return
@@ -1405,11 +1527,10 @@ proc searchForBets(a : Request, b : ApiData) =
     events = "!" 
   
   let query = fastRowsTyped[OpenMatches](b.db, sql(queryString), players, games, events).toSeq().map(x=> x.get).keyval(x=> x.matchId, y=> y)
-  echo queryString
   respondJson(a,b, true, query)
 
 proc usersMatchUpdates(a : Request, b : ApiData) =
-  let user = checkBarrer(a,b)
+  let user = checkBearer(a,b)
   if user.isNone():
     a.respond(400, "")
   let verifiedUser = user.get()
@@ -1457,9 +1578,6 @@ proc taken(a : Request, b : ApiData) =
   let col = getOrDefault(uri, "TYPE", "")
   let val = getOrDefault(uri, "VAL", "")
   if val == "" or col == "" or val.high > 64 or val.contains(" "):
-    echo uri
-    echo val
-    echo col
     a.respond(403, "", respondPreflight(a))
     return
 
@@ -1489,22 +1607,22 @@ proc taken(a : Request, b : ApiData) =
 proc takeInquiry(a : Request, b : ApiData) {.gcsafe.}=
   let inquiry =
     try: 
-      (parseJson a.body).to(Inquiry)
+      (parseJson a.body).to(InquiryRequest)
     except CatchableError as e:
       a.respond(400, "Missing/Incorrect paramaters!")
       return
 
-  let user = checkBarrer(a,b, false)
+  let user = checkBearer(a,b, false)
   let userId = 
     if user.isNone():
       -1
     else:
       user.get().userRowId
 
-  let inquiryId = b.db.getRow(insertInquiryRoot, userId,  inquiry.category, inquiry.subject, inquiry.body)  
+  let inquiryId = b.db.getRow(insertInquiry, userId, inquiry.category, inquiry.subject, inquiry.body, inquiry.email)  
 
   #sendMessageToDiscord(discordMessage, uint64 Inquires)
-  a.respond(200, "")
+  respondJson(a,b, true, "")
 
 
 proc submitIdVeriification(a : Request, b : ApiData) =
@@ -1526,7 +1644,7 @@ proc submitIdVeriification(a : Request, b : ApiData) =
       Values(?,?,?)
   """, user.userRowid, body.imageFront, body.imageBack)
   
-  a.respond(200, "", respondPreflight(a))
+  respondJson(a,b, true, "")
 
 proc manageKeepAliveConnections() {.gcsafe, thread.} =
   const connectionSchema = staticRead("connections.sql")
@@ -1567,7 +1685,7 @@ proc manageKeepAliveConnections() {.gcsafe, thread.} =
           # We need to move the FD between threads for capacity reasons.
           # We send it as a shared bloc, then free it.
           let path = processPath(req.path.path)
-          let user = checkBarrer(req,b, false)
+          let user = checkBearer(req,b, false)
 
           let token =
             if user.isSome():
@@ -1845,8 +1963,15 @@ proc scheduledTasks() {.thread, gcsafe.} =
       try:
         discard requestPuppeteer(socket, goto)
         let page = requestPuppeteer(socket, dumpRequest).get().to(PageDump)
-        let winners = getHltvWinners(page.html)
-
+        var delete = false
+        let winners = getHltvWinners(page.html, delete)
+        echo delete
+        if delete:
+          echo delete
+          echo hltvId
+          b.db.exec(sql"delete from scraping.hltvmatches where rowid = ?", hltvId)
+          discard endMatch(b.db, parseInt matchId, 0, 0)
+          
         if winners.isNone(): continue
         let message = &""" 
         @everyone
@@ -1927,7 +2052,10 @@ paths["idpending"] = getPendingIds
 paths["judgeid"] =judgeIdVerification 
 paths["getdonematches"] = getdonematches 
 paths["endmatch"] = endmatch 
- 
+paths["getinbox"] = getMessages 
+paths["setread"] = setRead
+paths["sendmessage"] = sendMessage
+paths["submitmessage"] = submitMessage
 # let signingKey = newSubkey({ForSigning})
 # let transportKey = newSubkey({ForTransport, ForStorageEncryption})
 # let certUnencrypted = newCert(@[signingKey, transportKey])

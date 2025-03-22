@@ -16,7 +16,7 @@
 </script>
 
 <div id="container">
-  {#if !pending && pending.length != 0}
+  {#if pending}
     {#each pending.pending as p}
       <p3>{new Date(p.Time * 1000)}</p3>
       <div class="submission">

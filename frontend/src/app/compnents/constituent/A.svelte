@@ -3,6 +3,7 @@
   import { changePage } from '@app/lib/consts';
   export let refresh = false;
   export let href = '';
+  export let callBack = () => {};
 </script>
 
 <a
@@ -11,6 +12,7 @@
       event.preventDefault();
       changePage(href);
       window.scrollTo({ top: 0 });
+      callBack();
     }
   }}
   {href}

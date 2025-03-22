@@ -24,12 +24,13 @@
     justify-content: center;
     text-align: left;
     border-radius: 8px;
-    border: 1px solid var(--HighlightTone1);
+    outline: 2px solid var(--HighlightTone1);
     padding-bottom: 0px;
     padding-right: 0px;
+    padding-left: 0px;
+    padding-top: 0px;
     margin-right: 0px;
 
-    padding-left: 0px;
     margin-left: 0px;
     color: var(--TextColor);
   }

@@ -17,7 +17,7 @@
   </ModalTest>
 
   <div style="width : 100%" class="mid-break" />
-  <TableContainer>
+  <TableContainer rowLength={6}>
     <thead>
       <tr id="index-head">
         <th>Gems</th>

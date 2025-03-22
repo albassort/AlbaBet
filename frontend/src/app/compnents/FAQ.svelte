@@ -20,7 +20,8 @@
     });
     window.history.pushState(null, '', location.toString());
   }
-  onMount(() => {
+
+  function init() {
     let location = new URL(window.location);
 
     let place = location.searchParams.get('highlight');
@@ -33,6 +34,18 @@
         inline: 'center',
       });
     }
+  }
+  addEventListener('popstate', (event) => {
+    console.log('!!!');
+    init();
+  });
+
+  addEventListener('navigate', (event) => {
+    console.log('!!!');
+    init();
+  });
+  onMount(() => {
+    init();
   });
 </script>
 

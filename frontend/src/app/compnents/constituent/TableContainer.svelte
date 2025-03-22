@@ -13,7 +13,7 @@
     border-right: 0.5px solid black;
   }
   :global(#table-holder tr:nth-child(even) td) {
-    background-color: #efefef;
+    background-color: var(--BackTone1);
   }
   #table-holder {
     width: 95%;

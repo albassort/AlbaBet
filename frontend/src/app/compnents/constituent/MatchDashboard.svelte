@@ -8,6 +8,7 @@
   let leftAmount = 0;
   let rightAmount = 0;
   onMount((x) => {
+    console.log($betCache);
     console.log(id in $betCache);
     if (!$betCache || !id || !(id in $betCache)) {
       return;
@@ -39,16 +40,23 @@
           </h5>
           <div class="img">
             <img
+              loading="lazy"
               alt="left img"
               class="left img"
               src={formatImageUrl($betCache[id].optionsImages[0])}
             />
           </div>
           <div class="mid-break"></div>
+
+          <div class="gems">
+            <h3>{$betCache[id].gems[0]}<icon>diamond</icon></h3>
+            <h4 style="border-bottom: 2px solid {color};"></h4>
+          </div>
+          <div class="mid-break"></div>
           {#key originalAmount}
             <div in:fly={{ delay: 300, x: -100 }} class="gems">
-              <h3>{originalAmount}</h3>
-              <h4 style="border-bottom: 2px solid {color};">Original Amount</h4>
+              <h3>{originalAmount}<icon>diamond</icon></h3>
+              <h4 style="border-bottom: 2px solid blue;">Original Amount</h4>
             </div>
           {/key}
         </div>
@@ -59,16 +67,25 @@
 
           <div class="img">
             <img
+              loading="lazy"
               class="right img"
               alt="right img"
               src={formatImageUrl($betCache[id].optionsImages[1])}
             />
           </div>
+
+          <div class="mid-break"></div>
+          <div class="gems">
+            <h3>
+              {$betCache[id].gems[1]}<icon>diamond</icon>
+            </h3>
+            <h4 style="border-bottom: 2px solid red;"></h4>
+          </div>
           <div class="mid-break"></div>
 
           {#key originalAmount}
             <div in:fly={{ delay: 300, x: 100 }} class="gems">
-              <h3>{returning}</h3>
+              <h3>{returning}<icon>diamond</icon></h3>
               <h4 style="border-bottom: 2px solid {color};">Winning Amount</h4>
             </div>
           {/key}

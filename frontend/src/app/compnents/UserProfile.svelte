@@ -1,7 +1,7 @@
 <script>
   import * as echarts from 'echarts';
   import { onMount } from 'svelte';
-  import { betCache, user } from '../lib/store';
+  import { betCache, page, user } from '../lib/store';
   import InflunecerData from './constituent/InflunecerData.svelte';
   import A from './constituent/A.svelte';
   import ManageGems from './ManageGems.svelte';
@@ -9,7 +9,8 @@
   import WithdrawalModal from './WithdrawalModal.svelte';
   import DepositTable from './DepositTable.svelte';
   import TableContainer from './constituent/TableContainer.svelte';
-  import { callAPIPost, changePage } from '@app/lib/consts';
+  import { callAPIGet, callAPIPost, changePage } from '@app/lib/consts';
+  import Messages from './constituent/Messages.svelte';
   let donutOption = {
     tooltip: {
       trigger: 'item',
@@ -79,20 +80,28 @@
   var donut;
   var stackChart;
   function doStackedChart(node) {
-    if (!stackChart) {
-      stackChart = echarts.init(node, 'dark');
-    }
+    stackChart = echarts.init(node, 'dark');
+    let data = {};
     $user.userInfo.gemChangeOverTime.forEach((x) => {
-      stackOption.series[0].data.push([x.time * 1000, x.currentGems]);
+      let time = x.time * 1000;
+      if (time in data) {
+        if (x.currentGems > data[time]) {
+          data[time] = x.currentGems;
+        }
+      } else {
+        data[time] = x.currentGems;
+      }
     });
 
+    Object.entries(data).forEach(([x, y]) => {
+      stackOption.series[0].data.push([Number(x), y]);
+    });
     let time = Math.floor(new Date().getTime());
     let legnth = stackOption.series[0].data.length;
     let lastvalue = stackOption.series[0].data[legnth - 1];
     let last = [time, lastvalue[1]];
 
     stackOption.series[0].data.push(last);
-    console.log(stackOption);
     stackChart.setOption(stackOption);
   }
   let totalLost = 0;
@@ -104,7 +113,6 @@
     console.lo;
     Object.keys($user.userInfo.matchOutcomes).forEach((key) => {
       let obj = $user.userInfo.matchOutcomes[key];
-      console.log(obj);
 
       result[obj[1]] += obj[0];
     });
@@ -118,11 +126,12 @@
       }
     });
 
-    console.log(result);
     let donutNode = document.getElementById('donut');
     donut = echarts.init(donutNode, 'dark');
     donut.setOption(donutOption);
 
+    let linePoint = document.getElementById('linePoint');
+    doStackedChart(linePoint);
     totalLost = result.lost;
     totalWon = result.win;
     totalInBets = result.pending;
@@ -150,22 +159,21 @@
     WITHDRAWAL: Symbol('WITHDRAWAL'),
     IDVerification: Symbol('ID'),
     Influencer: Symbol('INFLUENCER'),
+    Messages: Symbol('Messages'),
   });
   function matchIdToMatch(matchId) {
-    console.log(matchId);
-    console.log(Object.values($betCache));
     return Object.values($betCache).filter((x) => x.rowId == matchId)[0];
   }
   let shown = show.BETS;
   // for ESM environment, need to import modules as:
   // import bb, {donut} from "billboard.js";
-  onMount((x) => {
+  function init() {
     if (!$user.set) {
       changePage('/');
     }
     let location = new URL(window.location);
     let place = location.searchParams.get('view');
-
+    console.log(place);
     switch (place) {
       case 'OVERVIEW': {
         shown = show.OVERVIEW;
@@ -191,11 +199,18 @@
         shown = show.DEPOSIT;
         break;
       }
+      case 'Messages': {
+        shown = show.Messages;
+        break;
+      }
       default: {
         shown = show.OVERVIEW;
         break;
       }
     }
+  }
+  onMount(async (x) => {
+    init();
   });
 
   function formatTime(time) {
@@ -208,14 +223,12 @@
     imageBack: null,
   };
   function handleFileUpload(id, event) {
-    console.log(id);
     let file = event.target.files[0];
     let image = null;
     const reader = new FileReader();
     reader.onload = () => {
       image = reader.result;
       images[id] = image;
-      console.log(images);
     };
     reader.readAsDataURL(file);
   }
@@ -236,12 +249,14 @@
           setParams('OVERVIEW');
         }}>Overview</button
       >
-      <button
-        on:click={() => {
-          setParams('INFLUENCER');
-          shown = show.Influencer;
-        }}>Influencer</button
-      >
+      {#if $user.userInfo.isInfluencer}
+        <button
+          on:click={() => {
+            setParams('INFLUENCER');
+            shown = show.Influencer;
+          }}>Influencer</button
+        >
+      {/if}
 
       <button
         on:click={() => {
@@ -263,17 +278,26 @@
         }}>Withdrawal</button
       >
 
-      <button
-        on:click={() => {
-          setParams('IDVerification');
-          shown = show.IDVerification;
-        }}>Verify Id</button
-      >
+      {#if !$user.userInfo.idVerified}
+        <button
+          on:click={() => {
+            setParams('IDVerification');
+            shown = show.IDVerification;
+          }}>Verify Id</button
+        >
+      {/if}
 
       <button
         on:click={() => {
+          setParams('WITHDRAWAL');
           shown = show.WITHDRAWAL;
         }}>Contact Support</button
+      >
+      <button
+        on:click={() => {
+          setParams('Messages');
+          shown = show.Messages;
+        }}>Messages</button
       >
     </div>
     <div id="container">
@@ -446,7 +470,6 @@
               style="margin-top: 2vw; width: 15vw"
               on:click={(e) => {
                 e.preventDefault();
-                console.log(images.imageFront.length + images.imageBack.length);
                 callAPIPost('idverification', images);
               }}>Submit</button
             >
@@ -454,6 +477,8 @@
         </div>
       {:else if shown == show.Influencer}
         <InflunecerData></InflunecerData>
+      {:else if shown == show.Messages}
+        <Messages />
       {/if}
     </div>
   </div>
@@ -475,17 +500,18 @@
     color: var(--won);
   }
   #sidebar {
-    padding-top: 1vw;
+    padding-top: 20px;
     display: flex;
     flex-direction: column;
-    gap: 0.9vw;
+    gap: 20px;
     min-height: 100%;
-    width: 12%;
+    width: 300px;
     margin-right: auto;
     border-right: 0.1px dashed black;
   }
   #sidebar * {
     width: 75%;
+    height: 40px;
     min-height: 2%;
     transition: width, 200ms;
   }

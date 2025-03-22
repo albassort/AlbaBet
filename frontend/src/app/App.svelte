@@ -17,12 +17,14 @@
   import {
     callAPI,
     callAPIGet,
+    callAPIPost,
     getApiPath,
     logOut,
     newEventStreamsFetch,
     openEventSource,
     sleep,
     style,
+    formatTime,
   } from './lib/consts';
   import logo from '@assets/logo.png';
   import { backOut } from 'svelte/easing';
@@ -43,6 +45,7 @@
   import MatchSearch from './compnents/MatchSearch.svelte';
   import Faq from './compnents/FAQ.svelte';
   import WithdrawalModal from './compnents/WithdrawalModal.svelte';
+  import NeedHelp from './compnents/NeedHelp.svelte';
 
   let mainHeight = 84;
   let currentUrl = window.location.href;
@@ -112,6 +115,7 @@
     '/MatchSearch': MatchSearch,
     '/Testing': CurrentPositions,
     '/FAQ': Faq,
+    '/Help': NeedHelp,
   };
   window.addEventListener('popstate', (e) => {
     page.set(window.location.pathname);
@@ -126,6 +130,7 @@
   loginSignupStore.set(showLOS);
   let showDeposit = false;
   let showWithdarawl = false;
+  let showNotifications = false;
 </script>
 
 <ModalTest bind:showModal={showLogin}>
@@ -140,8 +145,8 @@
 <ModalTest bind:showModal={showDeposit}>
   <Deposit />
 </ModalTest>
-<ModalTest bind:showModal={showWithdarawl}>
-  <WithdrawalModal />
+<ModalTest showModal={showWithdarawl}>
+  <WithdrawalModal bind:showModal={showWithdarawl} />
 </ModalTest>
 <main id="main">
   <div>
@@ -164,6 +169,44 @@
         <a>Bet</a>
       </div>
       <div id="user-info">
+        <div>
+          <button
+            style="background:transparent; font-size: 1.4vw;"
+            on:click={() => {
+              showNotifications = !showNotifications;
+            }}
+            on:focusout={async () => {
+              await sleep(300);
+              if ($user.userInfo.unreadMessages.length != 0) {
+                callAPIPost(
+                  'setread',
+                  $user.userInfo.unreadMessages.map((x) => x.messageId),
+                );
+              }
+              showNotifications = false;
+            }}
+          >
+            <icon> notifications </icon>
+            <p6 id="notification">{$user.userInfo.unreadMessages.length}</p6>
+          </button>
+          {#if showNotifications}
+            <div in:fly out:fly id="notification-dropdown">
+              {#each $user.userInfo.unreadMessages as e}
+                <A refresh={true} href="/UserInfo/?view=Messages&id={e.messageId}">
+                  <button in:fly id="notification-drop">
+                    <small>New Notification:</small>
+                    <br />
+                    {e.header.slice(0, 25)}
+                    <br />
+                    <p6 style="font-size: 75%;">
+                      {formatTime(e.time)}
+                    </p6>
+                  </button>
+                </A>
+              {/each}
+            </div>
+          {/if}
+        </div>
         {#if $user && $user.set != false}
           <div id="gems">
             <p4
@@ -513,5 +556,24 @@
     color: white;
     opacity: 0;
     z-index: 999;
+  }
+  #notification {
+    padding: 0px;
+    margin: 0px;
+    background-color: red;
+    border-radius: 25%;
+    margin-right: 20px;
+    position: absolute;
+  }
+  #notification-dropdown {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+  }
+  #notification-drop {
+    background-color: var(--BackTone1);
+  }
+  #notification-dropdown * {
+    padding: 10px;
   }
 </style>

@@ -3,11 +3,33 @@
   import InputText from './InputText.svelte';
   import { onMount } from 'svelte';
   import InputBase from './InputBase.svelte';
+  import { callAPIPost } from '@app/lib/consts';
   let selected = true;
   let selectType = 'user';
   export let title = 'This is the title';
   export let categories = [];
+  let showDone = false;
+  let showError = false;
+  let errorMessage = '';
   onMount(() => {});
+  function onSubmit() {
+    if (showDone == true) {
+      errorMessage = 'You have already submitted a inquiry!';
+      showError = true;
+      return;
+    }
+    callAPIPost('inquire', {
+      subject: subject,
+      category: category || 'undefined',
+      body: body,
+      email: email,
+    });
+    showDone = true;
+  }
+  let body = '';
+  let category = null;
+  let subject = '';
+  let email = '';
 </script>
 
 <div id="forum-container">
@@ -15,10 +37,24 @@
     {#if $user.set}
       {#if selected}
         {#if selectType == 'email'}
-          <InputBase required placeholder="Email" />
+          <InputBase bind:value={email} type="email" required placeholder="Email" />
         {:else}
           <div>
             <div style="margin:0px" id="info">
+              {#if showDone}
+                <div id="show-done">
+                  <h2>
+                    Your Inquiry has been sent. You will receive a notification when we reply.
+                  </h2>
+                </div>
+              {/if}
+              {#if showError}
+                <div id="show-error">
+                  <h2>
+                    {errorMessage}
+                  </h2>
+                </div>
+              {/if}
               <h3>{title}</h3>
             </div>
           </div>
@@ -30,21 +66,27 @@
     {#if categories.length != 0}
       <div>
         <label for="category">Category:</label>
-        <select id="category" style="width : 100%">
+        <select id="category" bind:value={category} style="width : 100%">
           {#each categories as category}
-            <option>{category}</option>
+            <option value={category}>{category}</option>
           {/each}
         </select>
       </div>
     {/if}
     <InputBase required placeholder="Contact Email" />
-    <InputBase required placeholder="Subject" />
+    <InputBase required bind:value={subject} placeholder="Subject" />
     <div id="body-wrapper">
       <label for="body">Body:</label>
-      <textarea required id="body" />
+      <textarea bind:value={body} required id="body" />
     </div>
 
-    <button type="submit">Submit</button>
+    <button
+      type="submit"
+      on:click={(e) => {
+        e.preventDefault();
+        onSubmit();
+      }}>Submit</button
+    >
   </form>
 </div>
 
@@ -111,5 +153,11 @@
     text-align: center;
     align-items: center;
     gap: 20px;
+  }
+  #show-done {
+    background-color: green;
+  }
+  #show-error {
+    background-color: red;
   }
 </style>

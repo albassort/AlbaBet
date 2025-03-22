@@ -17,7 +17,7 @@
 {#if showModal}
   <div
     in:scale={{ duration: 200 }}
-    out:fade={{ delay: 50, duration: 150, easing: cubicOut }}
+    out:fade={{ delay: 0, duration: 100, easing: cubicOut }}
     id="content"
   >
     <slot></slot>

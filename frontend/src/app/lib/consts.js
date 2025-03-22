@@ -97,8 +97,10 @@ export async function callAPI(endPoint, params = null, showPopup, test = false) 
 
   let location = `${api}/${endPoint}`;
 
+  console.log(location)
   let fetchResult = await fetch(location, params);
   let code = fetchResult.status;
+  console.log(code)
   if (code == 418) {
     logOut();
     return;
@@ -106,14 +108,11 @@ export async function callAPI(endPoint, params = null, showPopup, test = false) 
 
   if (fetchResult.ok) {
     get(popupStore)(true, 'Api Call successful');
-    if (test) {
-      return await fetchResult.text();
-    }
-    return await fetchResult.json();
+    return await fetchResult.json()
   } else {
     let body = await fetchResult.text();
     get(popupStore)(false, `Api Call not successful ${code}->${body}`);
-    return null;
+    return body;
   }
 }
 
@@ -276,4 +275,8 @@ export function useTooltip(element, str) {
   });
 }
 
+export function formatTime(time) {
+  var date = new Date(time * 1000);
+  return date.toLocaleString();
+}
 

@@ -20,3 +20,16 @@ proc `$`*(a : UUID) : string =
   string(a)
 proc `%`*(a : UUID) : JsonNode =
   % string(a)
+
+type 
+  NotString = concept x
+    x isnot string
+    $(x) 
+    $(x)
+  
+proc `%`*[B](a : Table[NotString, B]) : JsonNode =
+  var inter : Table[string, B] 
+  for key,val in a.pairs:
+    inter[$key] = val
+  result = %* inter
+    

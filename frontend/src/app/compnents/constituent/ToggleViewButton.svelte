@@ -15,7 +15,9 @@
   id="container"
 >
   <slot name="title" />
-  <icon class={show ? 'on' : 'off'} id="arrow">play_arrow</icon>
+  <div style=" text-align: center; display: inline-block; vertical-align: middle;">
+    <icon class={show ? 'on' : 'off'} id="arrow">play_arrow</icon>
+  </div>
 </button>
 <div id="content">
   {#if show}
@@ -37,15 +39,17 @@
     padding: 5px;
   }
   #arrow {
-    width: 24px;
-    height: 24px;
+    width: 1ch;
+    height: 100%;
+    font-size: 2ch;
     transform: rotate(90deg);
+    margin-left: 10px;
     transition: transform 200ms ease-out;
     transform-origin: 50% 50%;
-    text-align: end;
-    vertical-align: bottom;
+    vertical-align: middle;
+    text-align: center;
   }
   #arrow.off {
-    transform: rotate(0deg) translateY(25%);
+    transform: rotate(0deg) translateY(10%);
   }
 </style>

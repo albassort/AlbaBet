@@ -363,6 +363,4 @@
     width: 30%;
   }
   /* Firefox */
-  input[type='number'] {
-  }
 </style>

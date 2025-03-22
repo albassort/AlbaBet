@@ -100,10 +100,19 @@ proc getHltvBigImage*(a : string) : seq[(string, string)] {.gcsafe.} =
     except:
       continue
 
-proc getHltvWinners*(a : string): Option[string] =
+proc getHltvWinners*(a : string, delete : var bool ): Option[string] =
   let parsed = parseHtml(a)
 
   let teams = parsed.querySelectorAll("div.team")
+  let county = parsed.querySelector(".countdown")
+  echo county 
+  if nullCheck(county):
+    discard
+  else:
+    if county.innerText == "Match postponed" or county.innerText == "Match deleted":
+      delete = true
+      return
+
   for team in teams:
 
     let won = team.querySelector("div.won") 

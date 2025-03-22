@@ -270,17 +270,20 @@
     events = [...events, ...events2];
 
     let url = new URL(window.location);
+    let currentTeams = JSON.stringify(teams);
+    let currentEvents = JSON.stringify(events);
     if (
-      url.searchParams.get('events') != JSON.stringify(events) ||
-      url.searchParams.get('players') != JSON.stringify(teams)
+      url.searchParams.get('events') != currentEvents ||
+      url.searchParams.get('players') != currentTeams
     ) {
       let change = false;
-      if (teams.length != 0 && url.searchParams.get('players') != JSON.stringify(teams)) {
+
+      if (url.searchParams.get('players') != JSON.stringify(teams)) {
         change = true;
         url.searchParams.set('players', JSON.stringify(teams));
       }
 
-      if (events.length != 0 && url.searchParams.get('events') != JSON.stringify(events)) {
+      if (url.searchParams.get('events') != JSON.stringify(events)) {
         change = true;
         url.searchParams.set('events', JSON.stringify(events));
       }
@@ -325,6 +328,14 @@
   $: searchConfig.players.arbitraryPlayers, submitSearch(searchConfig.players.arbitraryPlayers);
 
   $: searchConfigNoAction, filterFound(searchConfigNoAction);
+  function getX(i) {
+    let mod = i % 2;
+    if (mod == 0) {
+      return -100;
+    } else {
+      return 100;
+    }
+  }
 </script>
 
 <div id="container">
@@ -487,7 +498,7 @@
       <div style="width: 100%; ">
         {#if showSearch}
           <div id="search-options-header">
-            <h3 style="margin: 1vw; margin-right: auto;">Search Results</h3>
+            <h3 style="margin-top: 1vw; margin-right: auto;">Search Results</h3>
             <div id="search-options">
               <div style="width: 100px">
                 <ToggleButton bind:toggle={searchConfigNoAction.showClosedBets}
@@ -573,13 +584,13 @@
           </div>
         {:else}
           <div style="width: 95%;">
-            <h3 style="margin: 1vw">Featured Bets</h3>
+            <h3 style="margin-top: 1vw">Featured Bets</h3>
             <div class="mid-break" />
             <div id="pinned" class={'l' + pinnedCount}>
               {#each Object.keys(pinned) as temp, i}
                 <button
-                  in:scale
-                  style="all: unset; cursor: grab;"
+                  in:fly={{ x: getX(i), delay: 50 * i }}
+                  style="background-color: transparent; padding: 0px"
                   on:click={() => {
                     changePage(`/match?matchid=${temp}`);
                   }}
@@ -590,12 +601,13 @@
               {/each}
             </div>
 
-            <h3 style="margin: 1vw">Bets Closing Soon</h3>
+            <h3 style="margin-top: 1vw">Bets Closing Soon</h3>
             <div class="mid-break" />
-            <div class="long">
-              {#each closingSoon as uuid}
+            <div id="pinned" class="l3">
+              {#each closingSoon as uuid, i}
                 <button
-                  style="all: unset; cursor: grab;"
+                  style="background-color: transparent; padding: 0px"
+                  class={'d' + i}
                   on:click={() => {
                     changePage(`/match?matchid=${uuid}`);
                   }}
@@ -751,8 +763,13 @@
   }
   .long {
     display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-auto-rows: 1fr 1fr;
     gap: 30px;
     grid-auto-rows: 120px;
+    grid-template-areas:
+      'one two'
+      'three three';
   }
   #order-dropdown {
     position: absolute;
