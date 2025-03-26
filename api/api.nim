@@ -1578,7 +1578,6 @@ proc getMatchById(a : Request, b : ApiData) =
   respondJson(a,b, true, response)
     
 proc taken(a : Request, b : ApiData) =
-
   let uri = convertUriQueryToTable a.path
   let col = getOrDefault(uri, "TYPE", "")
   let val = getOrDefault(uri, "VAL", "")
@@ -1629,6 +1628,11 @@ proc takeInquiry(a : Request, b : ApiData) {.gcsafe.}=
   #sendMessageToDiscord(discordMessage, uint64 Inquires)
   respondJson(a,b, true, "")
 
+
+proc getLeaderBoard(a : Request, b : ApiData) =
+  let result = b.db.getAllRows(sql"select Floor(Gems), displayname from private.userdata order by gems desc limit 100;")
+  respondJson(a,b, true, result)
+  return;
 
 proc submitIdVeriification(a : Request, b : ApiData) =
   var user : User
@@ -1845,7 +1849,7 @@ proc meow() =
     packet.path = "events"
 
     packet.matchesKeys = some %*{
-      "MATCHID" : "831a798a-e16d-11ef-8fe6-4715cbb4d6d6"
+      "MATCHID" : "f67730d9-05ca-11f0-8fe6-abf8e599c204"
     }
 
     keepAliveChannel.send(packet)
@@ -2009,6 +2013,7 @@ paths["getinbox"] = getMessages
 paths["setread"] = setRead
 paths["sendmessage"] = sendMessage
 paths["submitmessage"] = submitMessage
+paths["getleaderboard"] = getLeaderBoard
 # let signingKey = newSubkey({ForSigning})
 # let transportKey = newSubkey({ForTransport, ForStorageEncryption})
 # let certUnencrypted = newCert(@[signingKey, transportKey])

@@ -17,6 +17,7 @@
     callAPIPost,
     useTooltip,
     callAPIGet,
+    changePage,
   } from '@app/lib/consts';
   import {
     loginSignupStore,
@@ -437,8 +438,7 @@
             <CheckBox bind:checked={anon} checkBoxLabel="Bet Anonymously" />
           </div>
         </div>
-        {#if betValue > 10 && betMode != 'none' && agreed && $user.userInfo.gems >= Number(betValue)}alue
-          > 10 && betMode != 'none' && agreed}
+        {#if betValue > 10 && betMode != 'none' && agreed && $user.userInfo.gems >= Number(betValue)}
           <div class="mid-break" style="margin : 5px;" />
           <button
             on:click={async () => {
@@ -651,10 +651,14 @@
       {:else}
         <button
           on:click={() => {
-            previewData = betData;
-            checkRight = true;
             change(true, 'right');
-            showModal = true;
+            if (!user.set) {
+              $loginSignupStore();
+            } else {
+              previewData = betData;
+              checkRight = true;
+              showModal = true;
+            }
           }}
           class="bet-button right {betData.meta.bettingClosed ? 'closed' : ''}}"
         >
@@ -683,8 +687,6 @@
 
                   <TY bet={betData.left.topBet}></TY>
                 </p3>
-
-                <p3></p3>
               </div>
               <div class="wrapper-space" />
             </div>
@@ -856,7 +858,7 @@
   }
   .event-gems * {
     font-family: monospace;
-    font-size: 2.5vh;
+    font-size: 22px;
     height: 100%;
   }
   .event-gems {
@@ -898,7 +900,7 @@
   }
   .wrapper p4 {
     margin: auto;
-    font-size: 2.8vh;
+    font-size: 30px;
   }
 
   .wrapper {

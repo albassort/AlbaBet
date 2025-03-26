@@ -21,11 +21,10 @@
 {#if id in $betCache}
   <div id="container">
     <div id="title-container">
-      <h6 style="" id="title">
+      <h6 style="margin:0px;" id="title">
         {$betCache[id].title}
-        <div class="timer"></div>
       </h6>
-      <h6 style="margin:0px">
+      <h6 id="timer" style="margin:0px">
         <Timer endString="Betting Closed" endTime={$betCache[id].timeEnded}></Timer>
       </h6>
     </div>
@@ -44,7 +43,6 @@
             </p6>
           </div>
         </div>
-
         <div id="amounts">
           <div class="left amount">
             <img
@@ -148,8 +146,8 @@
   }
   #title {
     margin: 0px;
+    padding: 0px;
     text-align: center;
-
     overflow-x: hidden;
     white-space: nowrap;
     padding-bottom: 10px;
@@ -217,12 +215,21 @@
     flex-direction: column;
     justify-content: center;
     text-align: center;
-
-    height: 30px;
+    height: fit-content;
+    overflow: hidden;
+    margin: 0px;
   }
   icon {
     vertical-align: middle;
     font-size: 1em;
     line-height: 1;
+  }
+  * {
+    overflow-x: hidden;
+    overflow-y: hidden;
+    overflow: hidden;
+  }
+  #timer {
+    height: 5ch;
   }
 </style>

@@ -9,7 +9,7 @@
   import { onMount } from 'svelte';
   import { fly, fade, scale } from 'svelte/transition';
   import zipcodes from 'zipcodes';
-  import { callAPIGet, callAPIPost, setToken } from '@app/lib/consts';
+  import { callAPIGet, callAPIPost, changePage, setToken } from '@app/lib/consts';
   console.log(zipcodes.lookup('11237'));
   function stringContainsInvalidCharacters(text) {
     const regex = /^[A-Za-z0-9-_]+$/;
@@ -209,15 +209,14 @@
   let isAllValid = false;
   let passwordConfirm;
   let birthDate = '';
-  let is18 = false
-  function birth(){
-    let date = new Date(birthDate).getTime()/1000
-    let now = new Date().getTime()/1000
-    if (now >= 60*60*24*365*18){
-      is18 = true
-    }
-    else{
-      is18 = false
+  let is18 = false;
+  function birth() {
+    let date = new Date(birthDate).getTime() / 1000;
+    let now = new Date().getTime() / 1000;
+    if (now >= 60 * 60 * 24 * 365 * 18) {
+      is18 = true;
+    } else {
+      is18 = false;
     }
   }
   function allValid(valid) {
@@ -228,7 +227,7 @@
   $: formData.password, allValid(loginData.password);
   $: formData.username, allValid(loginData.username);
   $: formData.email, allValid(loginData.email);
-  $: birth(birthDate)
+  $: birth(birthDate);
 </script>
 
 <div id="container">
@@ -285,21 +284,21 @@
 
     <div class="mid-break" />
     <div class="flex flex-col gap-5">
-
       {#if isAllValid}
-      <button
-        on:click={async (e) => {
-          e.preventDefault();
+        <button
+          on:click={async (e) => {
+            e.preventDefault();
 
-          let result = await callAPIPost('register', loginData);
-          if (result == null) {
-            return;
-          }
-          console.log(result);
-          setToken(result.body.token);
-        }}
-        type="submit">Submit</button
-      >
+            let result = await callAPIPost('register', loginData);
+            if (result == null) {
+              return;
+            }
+            console.log(result);
+            setToken(result.body.token);
+            changePage('/Dashboard');
+          }}
+          type="submit">Submit</button
+        >
       {/if}
     </div>
   </form>

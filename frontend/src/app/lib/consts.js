@@ -65,13 +65,18 @@ export function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export function changePage(href) {
+export function changePage(href, reload) {
   console.log('!!!!', href);
 
   if (href != window.location.pathname) {
     history.pushState('', null, href);
+    if (reload) {
+
+      window.location.reload()
+    }
   }
   page.set(window.location.pathname);
+  document.body.scrollTop = document.documentElement.scrollTop = 0;
 }
 
 export function logOut() {
@@ -107,11 +112,11 @@ export async function callAPI(endPoint, params = null, showPopup, test = false) 
   }
 
   if (fetchResult.ok) {
-    get(popupStore)(true, 'Api Call successful');
+    //get(popupStore)(true, 'Api Call successful');
     return await fetchResult.json()
   } else {
     let body = await fetchResult.text();
-    get(popupStore)(false, `Api Call not successful ${code}->${body}`);
+    //get(popupStore)(false, `Api Call not successful ${code}->${body}`);
     return body;
   }
 }

@@ -44,6 +44,7 @@
   import MatchSearch from './compnents/MatchSearch.svelte';
   import Faq from './compnents/FAQ.svelte';
   import NeedHelp from './compnents/NeedHelp.svelte';
+  import Landing from './compnents/Landing.svelte';
 
   let mainHeight = 84;
   let currentUrl = window.location.href;
@@ -74,6 +75,7 @@
   async function eventTest() {}
   $: hide_window(disableScroll);
   onMount(async () => {
+    document.title = 'THB';
     console.log($user);
     Object.entries(style).forEach((x) => {
       document.documentElement.style.setProperty(`--${x[0]}`, x[1]);
@@ -112,9 +114,14 @@
     '/MatchSearch': MatchSearch,
     '/Dashboard': CurrentPositions,
     '/Help': NeedHelp,
+    '': Landing,
+    '/': Landing,
   };
   window.addEventListener('popstate', (e) => {
     page.set(window.location.pathname);
+    let state = {};
+    state.show = false;
+    tooltip.set(state);
   });
   let showLogin = false;
   let showSignUp = false;
@@ -128,6 +135,14 @@
   let showNotifications = false;
 </script>
 
+<div
+  id="tooltip"
+  style=": {$tooltip.show ? 'true' : 'false'}; opacity : {$tooltip.show
+    ? '0.85'
+    : '0'}; top : {$tooltip.y}px; left : {$tooltip.x}px  "
+>
+  <p5>{$tooltip.label}</p5>
+</div>
 <ModalTest bind:showModal={showLogin}>
   <Login />
 </ModalTest>
@@ -153,7 +168,11 @@
     </div>
     <div id="top-padder"></div>
     <nav>
-      <div id="logo"><h1>THB</h1></div>
+      <div id="logo">
+        <A href="/">
+          <h1 style="margin:0px">THB</h1>
+        </A>
+      </div>
       <div id="header">
         <A href="/Dashboard">Dashboard</A>
         <A href="/MatchSearch">Match Search</A>
@@ -177,9 +196,9 @@
             }}
           >
             <icon> notifications </icon>
-            {#if $user.userInfo}
-            <p6 id="notification">{$user.userInfo.unreadMessages.length}</p6>
-{/if}
+            {#if $user.userInfo && $user.userInfo.unreadMessages.length != 0}
+              <p6 id="notification">{$user.userInfo.unreadMessages.length}</p6>
+            {/if}
           </button>
           {#if showNotifications}
             <div in:fly out:fly id="notification-dropdown">
@@ -273,13 +292,6 @@
   </div>
 </main>
 
-<div
-  id="tooltip"
-  style="opacity : {$tooltip.show ? '0.85' : '0'}; top : {$tooltip.y}px; left : {$tooltip.x}px  "
->
-  <p5>{$tooltip.label}</p5>
-</div>
-
 <style>
   :global(.hide-overflow) {
     overflow: hidden;
@@ -321,7 +333,7 @@
     justify-content: center;
     align-items: center;
     grid-column: 7 / 15;
-    gap: 50px
+    gap: 50px;
   }
   #logo {
     display: flex;
@@ -392,6 +404,7 @@
     text-align: center;
     background-color: var(--BackTone1);
     color: var(--TextColor);
+    padding-bottom: 2rem;
   }
   .no-error {
     background-color: lightseagreen;

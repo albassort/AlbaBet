@@ -142,8 +142,6 @@
         }
       });
     }
-
-    console.log(matchesFiltered);
   }
   let options = [];
   let show = false;

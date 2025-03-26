@@ -20,6 +20,7 @@ small {
 }
 
 .mid-break {
+  width: 80%;
   height: 1px;
   border-top: 1px solid var(--SpacerTone);
   margin-top: 1rem;
@@ -104,4 +105,5 @@ textarea{
 
  body, *, html, p4{
   font-family: "JetBrains Mono", monospace;
-}
+} 
+

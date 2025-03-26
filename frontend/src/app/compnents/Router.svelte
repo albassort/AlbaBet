@@ -14,6 +14,7 @@
   console.log(routes);
   page.subscribe((path) => {
     if (path != undefined) {
+      document.title = 'THB';
       console.log(path);
       let normalizedPath = parsePath(path);
       if (!(normalizedPath in namesLowerCase)) {
