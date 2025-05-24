@@ -11,7 +11,7 @@ import ../btc/src/NimBTC
 import strutils
 import results
 import std/options
-import ../lib/cheaporm
+import ../util/cheaporm
 import json
 import os
 import sugar

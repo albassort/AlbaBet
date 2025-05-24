@@ -1,9 +1,8 @@
 import ../puppeteer/puppeteerWrapper
-import ./groupby
+import groupby
 import std/uri
 import pretty
 import strformat
-import ../puppeteer/parsers
 import db_connector/db_postgres
 import strutils
 import sets
@@ -15,6 +14,7 @@ import std/options
 import Results
 import checksums/sha1
 import ./postgresssy
+import ./webParsers
 import sugar 
 import sequtils
 import times

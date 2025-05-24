@@ -1,4 +1,6 @@
-import lib/[postgresssy, btccode, cryptography, cheaporm]
+import lib/[postgresssy, btccode, cryptography]
+import groupby
+import util/cheaporm
 import db_connector/db_postgres
 import std/options
 import math
@@ -17,7 +19,6 @@ import std/monotimes
 import std/enumutils
 import sets
 import jwt
-import lib/groupby
 import osproc
 import std/strtabs
 import std/base64

@@ -64,10 +64,7 @@ proc assignFromString[T](a : string, b : var T) {.gcsafe.}  =
   when b is float:
     b = parseFloat(a)
   when b is seq:
-    echo "!!"
     let indices = a[1 .. ^2].split(",")
-    echo "!END!"       
-    b.setLen(1)
     b = newSeq[typeof(b[0])](indices.len)
     for x in 0 .. indices.high:
       #TODO: MAKE THIS MORE SAFE! 

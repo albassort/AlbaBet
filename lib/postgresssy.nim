@@ -1,7 +1,7 @@
 import db_connector/db_postgres
 import strutils
 import times
-import ./cheaporm
+import ../util/cheaporm
 import std/options
 import ./cryptography
 import strutils

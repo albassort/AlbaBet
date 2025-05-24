@@ -33,37 +33,40 @@ async function init() {
 
 }
 
-async function newPage(ip) {
-  if (ip in pages) {
-    await pages[ip].close()
+async function newPage(id) {
+  //  Creates a new page and registers it for the given connection ID
+  //  Connection ids are created upon a new connection.
+  //  Each connection has its own ID, and its own page.
+  if (id in pages) {
+    await pages[id].close()
   }
-  pages[ip] = await browser.newPage();
+  pages[id] = await browser.newPage();
 
   PuppeteerBlocker.fromPrebuiltAdsAndTracking(fetch).then((blocker) => {
-    blocker.enableBlockingInPage(pages[ip]);
+    blocker.enableBlockingInPage(pages[id]);
   });
-  pageResponses[ip] = {}
-  pages[ip].on('request', (request) => {
+  pageResponses[id] = {}
+  pages[id].on('request', (request) => {
     if (request.url().includes('cookie')) {
       request.abort()
     }
   })
-  pages[ip].on('response', async (response) => {
+
+  pages[id].on('response', async (response) => {
     try {
       let obj = {
         headers: response.headers(),
         body: (await response.buffer()).toString("base64"),
         url: response.url()
       }
-
-      pageResponses[ip][response.url()] = obj
+      pageResponses[id][response.url()] = obj
     }
     catch (e) {
       return
     }
   })
 
-  pages[ip].setDefaultTimeout(5000)
+  pages[id].setDefaultTimeout(5000)
 }
 async function gotoPage(url, id, waitForNetwork = false) {
   pageResponses[id] = {}
@@ -100,6 +103,7 @@ async function getPageData(id, exportResponses) {
 (async () => {
   await init()
 })()
+
 async function parseReqeust(json, id) {
   let response = {}
   let func = json.func;
@@ -182,6 +186,8 @@ let idCounter = 0
 
 //only  put the raw json in here please
 function splitBuffer(buffer, maxLength) {
+  //  There is a maximum size of message in Linux when sent between sockets
+  //  So, this function splits up the buffer.
   let result = []
   if (maxLength > buffer.length - 16) {
     let numbers = Buffer.alloc(9)
@@ -230,6 +236,7 @@ function splitBuffer(buffer, maxLength) {
 
 server.on('connection', async (socket, bindPath) => {
 
+  //  Creates a new ID for each connection
   idCounter += 1
   let id = structuredClone(idCounter)
   socket.on('end', async () => {
@@ -242,6 +249,7 @@ server.on('connection', async (socket, bindPath) => {
 
     }
   })
+
 
   socket.on('data', async (buff) => {
     lock.acquire('key', async () => {

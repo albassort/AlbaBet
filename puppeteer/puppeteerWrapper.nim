@@ -14,15 +14,15 @@ import os
 import sequtils
 import sugar
 import results 
-import ./parsers
+import ./../lib/webParsers
 type 
   PuppeteerRpcFuncs* = enum
     GoToPage = "goToPage",
     DumpPage = "dumpPage",
     Reload = "reload",
     Ping = "ping",
-    GetUrl = "getURl",
-    click = "click",
+    GetUrl = "getUrl",
+    Click = "click",
     Query = "query",
     Type = "type"
   PuppeteerError* = enum
@@ -36,7 +36,7 @@ type
         includeNetwork* : bool
       of Reload, Ping, GetUrl:
         unused* : bool
-      of click, Query:
+      of Click, Query:
         selector* : string
       of Type:
         text* : string
@@ -52,6 +52,7 @@ type
   ImageDataAndType* = object
     data* : string
     format* : string
+
 proc `$`(a :  PuppeteerRequest): string =
   var intermidiate = newJObject()
   intermidiate["params"] = newJObject()
@@ -129,7 +130,6 @@ proc teamToImage*(dump : PageDump, hltvData : seq[HltvMatch], urls: var HashSet[
   result = imageToUrl
  
 when isMainModule:
-  echo "!"
   #[
   let pageRequest = PuppeteerRequest(call: GoToPage, url :  url)
   let dumpRequest = PuppeteerRequest(call: DumpPage, includeNetwork : true)

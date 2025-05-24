@@ -17,7 +17,9 @@ import std/base64
 import sequtils
 import sugar
 import times
-import ../lib/[postgresssy,cryptography,cheaporm, groupby]
+import ../lib/[postgresssy,cryptography]
+import ../util/[cheaporm]
+import groupby
 import ../btc/src/NimBTC
 import zstd/compress
 import db_connector/db_postgres
@@ -37,7 +39,7 @@ import ../lib/btccode
 import std/monotimes
 import checksums/sha1
 import ../puppeteer/puppeteerWrapper
-import ../puppeteer/parsers
+import ../lib/webParsers
 import ../lib/pupppeteerScraping
 randomize()
 type

@@ -5,7 +5,8 @@ import os
 import db_connector/db_postgres
 import ./apiimpl
 import btc/src/NimBTC
-import lib/[postgresssy, btccode, cryptography, cheaporm]
+import lib/[postgresssy, btccode, cryptography]
+import ./util/cheaporm
 
 proc genBisqPrice*(db : DbConn) =
   let price = execProcess("""java -jar /mnt/coding/QestBet/src/bisq/cli.jar --password="" --currency-code='usd' getbtcprice""" )
