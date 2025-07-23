@@ -1,4 +1,4 @@
-import ../puppeteer/puppeteerWrapper
+import puppeteerRPC
 import groupby
 import std/uri
 import pretty
@@ -22,10 +22,37 @@ import times
 
 const goToHltv = PuppeteerRequest(call: GoToPage, url : "https://hltv.org/matches/" )
 const dumpRequest = PuppeteerRequest(call: DumpPage, includeNetwork : true)
-const getALlMatchesClick = PuppeteerRequest(call: click, selector : "div.matches-sort-by-toggle:nth-child(2)")
+const getALlMatchesClick = PuppeteerRequest(call: Click, selector : "div.matches-sort-by-toggle:nth-child(2)")
+
+proc teamToImage*(dump : PageDump, hltvData : seq[HltvMatch], urls: var HashSet[string]): Table[string, ImageDataAndType] = 
+  var imgData = newTable[string, string]()
+  var picUrlToName = newTable[string, string]()
+  var imageToUrl = initTable[string, ImageDataAndType]() 
+
+  for match in hltvData:
+    let players = @[match.playerLeft, match.playerRight] 
+    for player in players:
+      if player.isNone():
+        continue
+      let playerGot = player.get()
+      picUrlToName[playerGot.playerImg] = playerGot.playerName
+      urls.incl(playerGot.playerImg)
+  for url in urls:
+    if url notin dump.responses: 
+      echo "not found:"
+      echo url
+      continue
+    let data = dump.responses[url].body 
+    let imageFormat = dump.responses[url].headers["content-type"]
+    let output = new ImageDataAndType
+    output[].data = data 
+    output[].format = imageFormat
+    #TODO: This doesn't handle all image formats.
+    imageToUrl[picUrlToName[url]] = output[]
+
+  result = imageToUrl
 
 proc scrapeHltv*(db : DbConn, socket : Socket) {.gcsafe.} =
-
     
     discard requestPuppeteer(socket, goToHltv)
     discard requestPuppeteer(socket, getALlMatchesClick)
@@ -149,7 +176,7 @@ proc scrapeLole*(db : DbConn, socket : Socket) {.gcsafe.} =
   let pageRequest = PuppeteerRequest(call: GoToPage, url :  url)
   let clickAllData = """button.group div.ai_center svg[width='24']"""
 
-  let doClick = PuppeteerRequest(call: click, selector: clickAllData) 
+  let doClick = PuppeteerRequest(call: Click, selector: clickAllData) 
     
   let dumpRequest = PuppeteerRequest(call: DumpPage, includeNetwork : false)
   discard requestPuppeteer(socket, pageRequest)

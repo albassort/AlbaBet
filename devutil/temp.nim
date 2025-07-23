@@ -6,7 +6,7 @@ import ../apiimpl
 import ../lib/btccode
 import nimcrypto
 import db_connector/db_postgres
-import ../btc/src/NimBTC
+import NimBTC
 import strutils
 import results
 import std/options

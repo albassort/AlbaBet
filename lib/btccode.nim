@@ -1,4 +1,4 @@
-import ../btc/src/NimBTC
+import NimBTC
 import Json
 import pretty
 import sequtils

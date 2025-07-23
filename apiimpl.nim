@@ -1,6 +1,6 @@
 import lib/[postgresssy, btccode, cryptography]
 import groupby
-import util/cheaporm
+import cheapormPG
 import db_connector/db_postgres
 import std/options
 import math
@@ -12,7 +12,7 @@ import strutils
 import times
 import strformat
 import json
-import btc/src/NimBTC
+import NimBTC
 import tables
 import pretty
 import std/monotimes
@@ -22,7 +22,7 @@ import jwt
 import osproc
 import std/strtabs
 import std/base64
-import discord/discordapi
+import albaDiscord
 import jsony
 type
   QBetExceptions* = enum

@@ -1,8 +1,7 @@
 import tables
 import sugar
 import sequtils
-import ./postgresssy
-import ./cheaporm
+import ../util/cheaporm
 import groupby
 import strformat
 import pretty
@@ -10,9 +9,11 @@ import std/algorithm
 import sets
 import strutils
 import std/cmdline
+import db_connector/db_postgres
+
 let params =  commandLineParams()
 let schema = params[0]
-let db = makeNewDbConn()
+let db = db_postgres.open("/run/postgresql", "new_user", "password", "qbet")
 let tableInfo = fastRowsTyped[(string, string, string, bool, int)](db, sql"""
 
 SELECT table_name, column_name, data_type, is_nullable, ordinal_position
@@ -22,11 +23,11 @@ SELECT table_name, column_name, data_type, is_nullable, ordinal_position
 
 let oneWordTypes =
   {"ARRAY" : "seq[string]", "text" : "string", "json" : "JsonNode", "inet" : "string", "bytea" : "seq[byte]", "boolean" : "bool", "integer" : "int64",  "decimal" : "float64", "uuid" : "string", "numeric" : "float64", "token" : "string", "character varying" : "string", "timestamp without time zone" : "DateTime"}.toTable()
-
 let importsTable = {"DateTime" : "import std/times", "JsonNode" : "import std/json" }.toTable()
 let restrictedNameConvert = {"type" : "typeOf"}.toTable()
 var imports : HashSet[string]
 var result = @["type"]
+
 for (table, data) in tableInfo.pairs:
   let ordered = data.sorted((x,y)=> system.cmp(x[3], y[3]))
   result.add &"  {table}* = object"

@@ -6,11 +6,11 @@ import ../apiimpl
 import ../lib/btccode
 import nimcrypto
 import db_connector/db_postgres
-import ../btc/src/NimBTC
+import NimBTC
 import strutils
 import results
 import std/options
-import ../util/cheaporm
+import cheapormPG
 import json
 import os
 import sugar

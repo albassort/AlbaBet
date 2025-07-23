@@ -18,9 +18,9 @@ import sequtils
 import sugar
 import times
 import ../lib/[postgresssy,cryptography]
-import ../util/[cheaporm]
+import cheapormPG
 import groupby
-import ../btc/src/NimBTC
+import NimBTC
 import zstd/compress
 import db_connector/db_postgres
 import ../apiimpl
@@ -34,11 +34,11 @@ import nimcrypto
 import random
 import taskman
 import db_connector/db_sqlite
-import ../discord/discordapi
+import albaDiscord
 import ../lib/btccode
 import std/monotimes
 import checksums/sha1
-import ../puppeteer/puppeteerWrapper
+import puppeteerRPC
 import ../lib/webParsers
 import ../lib/pupppeteerScraping
 randomize()
@@ -1948,7 +1948,7 @@ proc scheduledTasks() {.thread, gcsafe.} =
       let goto = PuppeteerRequest(call: GoToPage, url : url, waitForNetwork : true) 
       discard requestPuppeteer(socket, goto)
       let buttonSelector = "a.btn-default"
-      let revealWinner = PuppeteerRequest(call: click, selector : buttonSelector)
+      let revealWinner = PuppeteerRequest(call: Click, selector : buttonSelector)
 
       discard requestPuppeteer(socket, revealWinner)
       sleep 500

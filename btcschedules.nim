@@ -4,7 +4,7 @@ import strutils
 import os
 import db_connector/db_postgres
 import ./apiimpl
-import btc/src/NimBTC
+import NimBTC
 import lib/[postgresssy, btccode, cryptography]
 import ./util/cheaporm
 
